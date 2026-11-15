@@ -1,0 +1,95 @@
+"""애플리케이션 설정 (env > backend/config.json > 기본값).
+
+LLM 설정은 런타임에 변경 가능: Web UI(http://localhost:8000/)에서 저장하면
+`backend/config.json`에 기록되고, 다음 요청부터 즉시 반영된다(재시작 불필요).
+"""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from pathlib import Path
+
+# ---------------------------------------------------------------- Storage
+STORAGE_ROOT = Path(os.environ.get("STORAGE_ROOT", str(Path(__file__).resolve().parent.parent / "storage")))
+DB_PATH = STORAGE_ROOT / "app.db"
+# 운영에서는 env DATABASE_URL로 PostgreSQL 등으로 교체 가능
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip() or f"sqlite:///{DB_PATH}"
+
+# ---------------------------------------------------------------- LLM (OpenAI 호환)
+DEFAULT_LLM_API_BASE = "http://localhost:1234/v1"
+DEFAULT_LLM_MODEL = "local-model"
+
+# 런타임 설정 파일 — API 키를 포함하므로 .gitignore 대상
+SETTINGS_FILE = Path(__file__).resolve().parent / "config.json"
+
+
+def _load_file_settings() -> dict:
+    """backend/config.json을 읽는다. 없거나 손상되면 {} 반환."""
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _env(name: str) -> str:
+    return os.environ.get(name, "").strip()
+
+
+def get_llm_config() -> dict:
+    """유효한 LLM 설정을 반환한다.
+
+    우선순위: env 변수 > backend/config.json > 기본값.
+    매 호출마다 파일을 다시 읽으므로 Web UI 변경이 재시작 없이 반영된다.
+    (LLMService는 요청마다 생성되므로 이 함수가 단일 소스 오브 트루스다.)
+    """
+    file_cfg = _load_file_settings().get("llm")
+    if not isinstance(file_cfg, dict):
+        file_cfg = {}
+    return {
+        "api_base": _env("LLM_API_BASE") or str(file_cfg.get("api_base") or DEFAULT_LLM_API_BASE),
+        "api_key": _env("LLM_API_KEY") or str(file_cfg.get("api_key") or ""),
+        "model": _env("LLM_MODEL") or str(file_cfg.get("model") or DEFAULT_LLM_MODEL),
+    }
+
+
+def update_llm_config(patch: dict) -> dict:
+    """backend/config.json의 llm 섹션에 주어진 필드를 병합하고 유효 설정을 반환한다.
+
+    - 생략된 키는 그대로 유지, 빈 문자열은 해당 값을 삭제(예: api_key="" → 키 지움).
+    - 원자적 쓰기 (임시 파일 + os.replace)로 손상 방지.
+    """
+    data = _load_file_settings()
+    llm_cfg = data.get("llm")
+    if not isinstance(llm_cfg, dict):
+        llm_cfg = {}
+    for key in ("api_base", "api_key", "model"):
+        if key in patch:
+            value = str(patch[key] or "").strip()
+            if value:
+                llm_cfg[key] = value
+            else:
+                llm_cfg.pop(key, None)
+    data["llm"] = llm_cfg
+
+    fd, tmp_path = tempfile.mkstemp(dir=str(SETTINGS_FILE.parent), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, SETTINGS_FILE)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+    return get_llm_config()
+
+
+# ---------------------------------------------------------------- ComfyUI (Phase 2 — Phase 1에서는 stub)
+COMFYUI_BASE_URL = os.environ.get("COMFYUI_BASE_URL", "").strip()
+
+# ---------------------------------------------------------------- CORS
+CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()]

@@ -1,0 +1,43 @@
+# === Python ===
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# === Node / Next.js ===
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+npm-debug.log*
+yarn-error.log*
+
+# === Build logs & local temp files (tooling artifacts) ===
+frontend/*.log
+frontend/build*.txt
+frontend/logtail.txt
+frontend/proccheck.txt
+frontend/tsc.exit
+.tmp_*
+_smoke_test.py
+
+# === Environment / secrets ===
+.env
+.env.*
+# Runtime LLM settings (contains API keys)
+backend/config.json
+
+# === Local database (runtime data) ===
+*.db
+*.sqlite3
+
+# === Storage: user uploads & generated assets (keep folder structure) ===
+storage/*
+!storage/projects/
+storage/projects/**
+!storage/projects/.gitkeep
+

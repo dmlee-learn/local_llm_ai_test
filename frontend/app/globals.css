@@ -1,0 +1,43 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+  디자인 토큰 — "스크립트 페이지" 콘셉트
+  종이 질감의 밝은 배경 + 먹색 텍스트 + 감독 마커 레드(유일한 액센트)
+*/
+:root {
+  --color-paper: #f5f2ea;
+  --color-card: #fdfbf6;
+  --color-wash: #efe9dc;
+  --color-ink: #1d1a16;
+  --color-soft: #57514a;
+  --color-muted: #8a8377;
+  --color-line: #e2dccd;
+  --color-accent: #b23a2c;
+  --color-accent-deep: #8f2d22;
+
+  --font-display: "Noto Serif KR", "Nanum Myeongjo", serif;
+  --font-body: "Pretendard Variable", Pretendard, "Apple SD Gothic Neo",
+    "Malgun Gothic", sans-serif;
+}
+
+body {
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: rgba(178, 58, 44, 0.16);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

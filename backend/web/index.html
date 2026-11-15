@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AIDramaAgent — LLM 설정</title>
+<style>
+  :root {
+    --bg: #f6f7fb;
+    --card: #ffffff;
+    --text: #1f2430;
+    --muted: #6b7280;
+    --accent: #4f46e5;
+    --accent-hover: #4338ca;
+    --border: #e5e7eb;
+    --ok: #16a34a;
+    --err: #dc2626;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    background: var(--bg); color: var(--text);
+    min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  .card {
+    background: var(--card); border-radius: 16px; box-shadow: 0 8px 30px rgba(0,0,0,.08);
+    width: 100%; max-width: 520px; padding: 32px;
+  }
+  h1 { font-size: 20px; margin-bottom: 4px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 24px; line-height: 1.5; }
+  label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .hint { color: var(--muted); font-weight: 400; }
+  input {
+    width: 100%; padding: 10px 12px; font-size: 14px;
+    border: 1px solid var(--border); border-radius: 8px; background: #fafafa;
+    margin-bottom: 16px; outline: none; transition: border-color .15s;
+  }
+  input:focus { border-color: var(--accent); background: #fff; }
+  button {
+    width: 100%; padding: 12px; font-size: 15px; font-weight: 600; color: #fff;
+    background: var(--accent); border: none; border-radius: 8px; cursor: pointer; transition: background .15s;
+  }
+  button:hover { background: var(--accent-hover); }
+  button:disabled { opacity: .6; cursor: not-allowed; }
+  .status { margin-top: 14px; font-size: 13px; min-height: 18px; line-height: 1.5; }
+  .status.ok { color: var(--ok); }
+  .status.err { color: var(--err); }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>AIDramaAgent — LLM 설정</h1>
+  <p class="sub">OpenAI 호환 API를 지정합니다. 저장 후 <b>재시작 없이</b> 다음 요청부터 적용됩니다.<br />
+  (env 변수가 설정되어 있으면 env가 우선합니다.)</p>
+
+  <label>API Base URL</label>
+  <input id="api_base" type="text" placeholder="http://localhost:1234/v1" spellcheck="false" />
+
+  <label>API Key <span class="hint">— 비워두면 기존 값 유지, 지우려면 빈 문자열로 저장</span></label>
+  <input id="api_key" type="password" placeholder="••••••••" autocomplete="off" spellcheck="false" />
+
+  <label>모델 이름</label>
+  <input id="model" type="text" placeholder="local-model" spellcheck="false" />
+
+  <button id="save">설정 저장</button>
+  <div class="status" id="status"></div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const statusEl = $("status");
+
+function setStatus(msg, ok) {
+  statusEl.textContent = msg;
+  statusEl.className = "status " + (ok ? "ok" : "err");
+}
+
+async function load() {
+  try {
+    const r = await fetch("/settings/llm");
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const data = await r.json();
+    $("api_base").value = data.api_base || "";
+    $("model").value = data.model || "";
+    $("api_key").placeholder = data.api_key_masked ? "기존 값 유지: " + data.api_key_masked : "••••••••";
+  } catch (e) {
+    setStatus("설정 불러오기에 실패했습니다: " + e.message, false);
+  }
+}
+
+$("save").addEventListener("click", async () => {
+  const btn = $("save");
+  btn.disabled = true;
+  try {
+    const payload = {
+      api_base: $("api_base").value.trim(),
+      model: $("model").value.trim(),
+    };
+    // API 키는 입력한 경우만 전송 (비어 있으면 기존 값 유지)
+    const key = $("api_key").value;
+    if (key !== "") payload.api_key = key;
+
+    const r = await fetch("/settings/llm", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    $("api_key").value = "";
+    setStatus("저장 완료 — 다음 요청부터 적용됩니다.", true);
+    load();
+  } catch (e) {
+    setStatus("저장에 실패했습니다: " + e.message, false);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+load();
+</script>
+</body>
+</html>
