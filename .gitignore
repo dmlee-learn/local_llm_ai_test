@@ -24,6 +24,13 @@ frontend/proccheck.txt
 frontend/tsc.exit
 .tmp_*
 _smoke_test.py
+.logs/
+.tmp/
+_diag_*.py
+_diag_*.txt
+_pip_reinstall.log
+_pipdl.txt
+_wheel_dl/
 
 # === Environment / secrets ===
 .env
