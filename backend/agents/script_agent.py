@@ -1,8 +1,6 @@
 ﻿"""시나리오 에이전트 (agents.md 4번): 에피소드 -> 장면 -> 컷 분해."""
 from __future__ import annotations
 
-import json
-
 from ..services.llm_service import LLMService
 
 SYSTEM_PROMPT = """너는 AI 드라마 시나리오 작가다.

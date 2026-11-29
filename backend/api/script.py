@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from ..agents.script_agent import break_down_script, map_character_codes
 from ..database import get_db
 from ..models.db_models import Character, Episode, Project, Scene, Shot
-from ..schemas.api_schemas import ScriptRequest, ScriptOut
+from ..schemas.api_schemas import ScriptOut, ScriptRequest
 from ..services.llm_service import LLMService
 
 router = APIRouter(prefix="/projects/{project_id}/script", tags=["script"])

@@ -23,7 +23,9 @@ frontend/logtail.txt
 frontend/proccheck.txt
 frontend/tsc.exit
 .tmp_*
+tmp_*
 _smoke_test.py
+check_out.txt
 .logs/
 .tmp/
 _diag_*.py

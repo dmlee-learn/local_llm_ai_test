@@ -9,7 +9,16 @@ from sqlalchemy.orm import Session
 from ..config import STORAGE_ROOT
 from ..database import get_db
 from ..models.db_models import (
-    ApprovalRecord, Asset, Character, Episode, Job, Prompt, Project, Scene, Shot, WorldSetting,
+    ApprovalRecord,
+    Asset,
+    Character,
+    Episode,
+    Job,
+    Project,
+    Prompt,
+    Scene,
+    Shot,
+    WorldSetting,
 )
 from ..schemas.api_schemas import ProjectCreate, ProjectOut
 

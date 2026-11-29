@@ -8,9 +8,16 @@ from sqlalchemy.orm import Session
 from ..agents.prompt_agent import make_prompts
 from ..config import COMFYUI_BASE_URL, STORAGE_ROOT
 from ..database import get_db
-from ..models.db_models import (Asset, Character, Job, Prompt,
-                                Scene, Shot, WorldSetting, latest_version)
-from ..schemas.api_schemas import GenerateRequest, GenerateOut
+from ..models.db_models import (
+    Character,
+    Job,
+    Prompt,
+    Scene,
+    Shot,
+    WorldSetting,
+    latest_version,
+)
+from ..schemas.api_schemas import GenerateOut, GenerateRequest
 from ..services.asset_service import save_asset
 from ..services.comfyui_service import ComfyUIService
 from ..services.llm_service import LLMService
@@ -82,7 +89,7 @@ def generate(project_id: int, payload: GenerateRequest,
                 data = httpx.get(files[0], timeout=120).content
                 asset_path = save_asset(STORAGE_ROOT, project_id,
                                         payload.kind, data=data)
-            except Exception:
+            except (httpx.HTTPError, OSError):
                 asset_path = save_asset(STORAGE_ROOT, project_id,
                                         payload.kind, url=files[0])
         job.status = "SUCCEEDED"
@@ -91,7 +98,8 @@ def generate(project_id: int, payload: GenerateRequest,
             from ..models.db_models import Asset as A
             db.add(A(project_id=project_id, shot_id=payload.shot_id,
                      kind=payload.kind, file_path=asset_path, job_id=job.id))
-    except Exception as e:
+    # Job 경계: 어떤 실패든 FAILED 상태로 기록해 입력값/오류 로그를 보존한다 (agents.md 12번)
+    except Exception as e:  # noqa: BLE001
         job.status = "FAILED"
         job.error_log = str(e)
     db.commit()

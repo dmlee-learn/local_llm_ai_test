@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Optional
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -27,15 +27,15 @@ class ProvenanceField(BaseModel):
 # ---------------------------------------------------------------- story
 class CharacterOutline(BaseModel):
     name: str
-    role: Optional[str] = None                      # protagonist / antagonist / supporting ...
-    brief: Optional[str] = None
+    role: str | None = None                      # protagonist / antagonist / supporting ...
+    brief: str | None = None
     relationships: list[dict[str, Any]] = Field(default_factory=list)  # [{"target": "...", "relation": "..."}]
 
 
 class EpisodeOutline(BaseModel):
     number: int
     title: str
-    summary: Optional[str] = None
+    summary: str | None = None
 
 
 class StorySettings(BaseModel):
@@ -44,26 +44,26 @@ class StorySettings(BaseModel):
     genre: list[str] = Field(default_factory=list)
     synopsis: str
     themes: list[str] = Field(default_factory=list)
-    setting_era: Optional[ProvenanceField] = None
-    tone: Optional[str] = None
+    setting_era: ProvenanceField | None = None
+    tone: str | None = None
     characters: list[CharacterOutline] = Field(default_factory=list)
     episodes: list[EpisodeOutline] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------- character
 class Appearance(BaseModel):
-    age: Optional[Any] = None
-    hair: Optional[str] = None
-    eyes: Optional[str] = None
-    face_shape: Optional[str] = None
-    height_build: Optional[str] = None
+    age: Any | None = None
+    hair: str | None = None
+    eyes: str | None = None
+    face_shape: str | None = None
+    height_build: str | None = None
     distinguishing_features: list[str] = Field(default_factory=list)
 
 
 class Personality(BaseModel):
     traits: list[str] = Field(default_factory=list)
-    speech_style: Optional[str] = None
-    motivation: Optional[str] = None
+    speech_style: str | None = None
+    motivation: str | None = None
 
 
 class Outfit(BaseModel):
@@ -74,7 +74,7 @@ class Outfit(BaseModel):
 class CharacterBible(BaseModel):
     """Character Agent 출력 — character 스키마."""
     name: str
-    role: Optional[str] = None
+    role: str | None = None
     appearance: Appearance = Field(default_factory=Appearance)
     personality: Personality = Field(default_factory=Personality)
     default_outfit: Outfit = Field(default_factory=lambda: Outfit(description=""))
@@ -84,42 +84,42 @@ class CharacterBible(BaseModel):
 # ---------------------------------------------------------------- world
 class LocationSetting(BaseModel):
     name: str
-    description: Optional[str] = None
-    lighting_color_rules: Optional[str] = None
+    description: str | None = None
+    lighting_color_rules: str | None = None
     provenance: Provenance = Provenance.GENERATED
 
 
 class WorldSettings(BaseModel):
     """World Agent 출력 — world_settings 스키마."""
-    era: Optional[ProvenanceField] = None
-    atmosphere: Optional[str] = None
+    era: ProvenanceField | None = None
+    atmosphere: str | None = None
     color_palette: list[str] = Field(default_factory=list)
-    lighting_rules: Optional[str] = None
-    architecture_style: Optional[str] = None
+    lighting_rules: str | None = None
+    architecture_style: str | None = None
     props: list[str] = Field(default_factory=list)
     locations: list[LocationSetting] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------- director / production
 class CameraSetup(BaseModel):
-    shot_size: Optional[str] = None   # wide / medium / close-up ...
-    angle: Optional[str] = None       # eye-level / low-angle ...
-    movement: Optional[str] = None    # static / pan / dolly ...
+    shot_size: str | None = None   # wide / medium / close-up ...
+    angle: str | None = None       # eye-level / low-angle ...
+    movement: str | None = None    # static / pan / dolly ...
 
 
 class ScenePlan(BaseModel):
     number: int
-    title: Optional[str] = None
-    location: Optional[str] = None
-    time_of_day: Optional[str] = None
-    summary: Optional[str] = None
-    shots: list["ShotPlan"] = Field(default_factory=list)
+    title: str | None = None
+    location: str | None = None
+    time_of_day: str | None = None
+    summary: str | None = None
+    shots: list[ShotPlan] = Field(default_factory=list)
 
 
 class ShotPlan(BaseModel):
     number: int
     camera: CameraSetup = Field(default_factory=CameraSetup)
-    action: Optional[str] = None
+    action: str | None = None
     character_codes: list[str] = Field(default_factory=list)
 
 

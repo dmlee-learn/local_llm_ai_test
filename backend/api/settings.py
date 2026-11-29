@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from ..config import get_llm_config, update_llm_config
+from ..config import get_llm_config, get_llm_config_sources, update_llm_config
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -19,13 +19,15 @@ class LLMSettingsIn(BaseModel):
 
 @router.get("/llm", response_model=dict)
 def get_llm_settings() -> dict:
-    """현재 유효한 LLM 설정을 반환 (env > config.json > 기본값)."""
+    """현재 유효한 LLM 설정을 반환 (config.json > env > 기본값)."""
     cfg = get_llm_config()
     return {
         "api_base": cfg["api_base"],
         # 키는 마스킹해서만 노출 (**** 뒤 4자리)
         "api_key_masked": ("****" + cfg["api_key"][-4:]) if len(cfg["api_key"]) > 4 else "",
         "model": cfg["model"],
+        # 각 값이 config.json / env / 기본값 중 어디에서 왔는지 (UI 안내용)
+        "source": get_llm_config_sources(),
     }
 
 
