@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, assetUrl, type AssetOut, type EpisodeOut, type JobOut } from "@/lib/api";
+import { api, assetUrl, type AssetOut, type ContinuityResult, type EpisodeOut, type JobOut } from "@/lib/api";
 import {
   Alert, Badge, Button, Card, EmptyState, Spinner, SectionTitle,
 } from "@/components/ui";
@@ -22,6 +22,18 @@ function flattenShots(episodes: EpisodeOut[]): FlatShot[] {
     }
   }
   return out;
+}
+
+const CATEGORY_LABEL: Record<string, string> = {
+  face: "얼굴",
+  outfit: "의상",
+  prop: "소품",
+  lighting: "조명",
+  space: "공간",
+};
+
+function categoryLabel(cat: string): string {
+  return CATEGORY_LABEL[cat] ?? cat;
 }
 
 function JobBadge({ status }: { status: string }) {
@@ -58,7 +70,10 @@ export default function ProductionTab({ projectId }: { projectId: number }) {
   const [error, setError] = useState<string | null>(null);
   const [job, setJob] = useState<JobOut | null>(null);
   const [assets, setAssets] = useState<AssetOut[]>([]);
+  const [continuity, setContinuity] = useState<ContinuityResult | null>(null);
+  const [continuityBusy, setContinuityBusy] = useState(false);
   const pollRef = useRef<number | null>(null);
+  const contPollRef = useRef<number | null>(null);
 
   const loadEpisodes = useCallback(async () => {
     try {
@@ -99,8 +114,13 @@ export default function ProductionTab({ projectId }: { projectId: number }) {
   useEffect(() => {
     return () => {
       if (pollRef.current != null) window.clearInterval(pollRef.current);
+      if (contPollRef.current != null) window.clearInterval(contPollRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    setContinuity(null);
+  }, [selectedShot]);
 
   function startPolling(jobId: number) {
     if (pollRef.current != null) window.clearInterval(pollRef.current);
@@ -117,6 +137,41 @@ export default function ProductionTab({ projectId }: { projectId: number }) {
         // 폴링 중 일시 오류 — 다음 사이클에 재시도
       }
     }, 2000);
+  }
+
+  function startContinuityPolling(jobId: number) {
+    if (contPollRef.current != null) window.clearInterval(contPollRef.current);
+    contPollRef.current = window.setInterval(async () => {
+      try {
+        const j = await api.getContinuityJob(projectId, jobId);
+        if (j.status === "SUCCEEDED" && j.result) {
+          if (contPollRef.current != null) window.clearInterval(contPollRef.current);
+          contPollRef.current = null;
+          setContinuity(j.result);
+          setContinuityBusy(false);
+        } else if (j.status === "FAILED") {
+          if (contPollRef.current != null) window.clearInterval(contPollRef.current);
+          contPollRef.current = null;
+          setContinuityBusy(false);
+          setError(j.error ?? "연속성 검수에 실패했습니다.");
+        }
+      } catch {
+        // 폴링 중 일시 오류 — 다음 사이클에 재시도
+      }
+    }, 2000);
+  }
+
+  async function runContinuityCheck() {
+    if (selectedShot == null || continuityBusy) return;
+    setContinuityBusy(true);
+    setError(null);
+    try {
+      const r = await api.checkContinuity(projectId, selectedShot);
+      startContinuityPolling(r.job_id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "연속성 검수 요청에 실패했습니다.");
+      setContinuityBusy(false);
+    }
   }
 
   async function makePrompts() {
@@ -247,6 +302,50 @@ export default function ProductionTab({ projectId }: { projectId: number }) {
                     )}
                   </Card>
                 )}
+
+                <Card className="p-4">
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-ink">연속성 검수</h3>
+                    <Button
+                      variant="outline"
+                      onClick={() => void runContinuityCheck()}
+                      disabled={continuityBusy || !prompts?.image.trim()}
+                    >
+                      {continuityBusy ? "검수 중…" : "연속성 검수 (LLM)"}
+                    </Button>
+                  </div>
+                  <p className="mb-3 text-xs text-muted">
+                    이 컷의 프롬프트를 저장된 캐릭터 바이블·세계관과 대조해 외형/의상/소품/조명/공간 불일치를 찾습니다.
+                  </p>
+                  {continuityBusy && !continuity && (
+                    <div className="flex items-center gap-2 text-sm text-muted"><Spinner /> 검수 중입니다…</div>
+                  )}
+                  {continuity && (
+                    <div className="space-y-3">
+                      <Alert kind={continuity.consistent ? "success" : "error"}>
+                        {continuity.consistent ? "✓ 큰 문제 없음" : `⚠ ${continuity.issues.length}개 불일치`}
+                        {continuity.summary && <span className="ml-2">{continuity.summary}</span>}
+                      </Alert>
+                      {continuity.issues.map((issue, i) => (
+                        <div key={i} className="rounded border border-line bg-wash/50 p-3 text-sm">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge tone={issue.severity === "critical" ? "ink" : issue.severity === "major" ? "accent" : "muted"}>
+                              {issue.severity}
+                            </Badge>
+                            <span className="font-medium">{categoryLabel(issue.category)}</span>
+                            {issue.character && <span className="text-muted">· {issue.character}</span>}
+                          </div>
+                          <p className="mt-1.5 leading-relaxed text-soft">{issue.description}</p>
+                          {issue.suggestion && (
+                            <p className="mt-1.5 text-xs leading-relaxed text-muted">
+                              <span className="font-medium text-ink">수정 제안:</span> {issue.suggestion}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </Card>
               </>
             )}
 

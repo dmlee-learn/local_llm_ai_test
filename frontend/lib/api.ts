@@ -117,6 +117,20 @@ export interface AssetOut {
   created_at: string | null;
 }
 
+export interface ContinuityIssue {
+  category: string;
+  severity: string;
+  character: string | null;
+  description: string;
+  suggestion: string;
+}
+
+export interface ContinuityResult {
+  consistent: boolean;
+  summary: string;
+  issues: ContinuityIssue[];
+}
+
 /** 생성 결과물 미리보기 URL (백엔드 자재 서빙 엔드포인트) */
 export function assetUrl(assetId: number): string {
   return `${API_BASE}/api/assets/${assetId}`;
@@ -222,5 +236,16 @@ export const api = {
   assets: (projectId: number, shotId?: number) =>
     request<AssetOut[]>(
       `/api/projects/${projectId}/generate/assets${shotId != null ? `?shot_id=${shotId}` : ""}`,
+    ),
+
+  // continuity (Phase 2 — 연속성 검수)
+  checkContinuity: (projectId: number, shotId: number) =>
+    request<{ job_id: number; status: string }>(
+      `/api/projects/${projectId}/continuity/check?shot_id=${shotId}`,
+      json("POST"),
+    ),
+  getContinuityJob: (projectId: number, jobId: number) =>
+    request<{ job_id: number; kind: string; status: string; result: ContinuityResult | null; error: string | null }>(
+      `/api/projects/${projectId}/continuity/jobs/${jobId}`,
     ),
 };

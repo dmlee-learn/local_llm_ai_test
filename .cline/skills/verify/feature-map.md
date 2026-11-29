@@ -28,9 +28,10 @@
 | 바이블 관리 탭 | `BibleTab` | `frontend/components/BibleTab.tsx` | 캐릭터 목록 + 세계관 설정을 최신 버전으로 표시한다. 각 항목에 승인/반려 컨트롤(의견 입력)을 가진다 |
 | 시나리오 탭 | `ScriptTab` | `frontend/components/ScriptTab.tsx` | breakdown/save 실행, 에피소드 구조 표시 |
 | 검수·승인 탭 | `ApprovalsTab` | `frontend/components/ApprovalsTab.tsx` (`/projects/[id]` 탭) | 승인 이력(최신순) 표시: 결정/대상/버전/의견/승인자/시점 |
-| 제작 탭 | `ProductionTab` | `frontend/components/ProductionTab.tsx` (`/projects/[id]` 탭) | 컷 선택 → 기존 프롬프트 자동 로드 → **직접 편집**(textarea) 또는 LLM 재생성(덮어쓰기 확인) → ComfyUI 생성 → Job 2초 폴링 → 결과물 미리보기. `assetUrl(id)`로 `/api/assets/{id}` 서빙 사용 |
+| 제작 탭 | `ProductionTab` | `frontend/components/ProductionTab.tsx` (`/projects/[id]` 탭) | 컷 선택 → 기존 프롬프트 자동 로드 → **직접 편집**(textarea) 또는 LLM 재생성(덮어쓰기 확인) → ComfyUI 생성 → Job 2초 폴링 → 결과물 미리보기 → **연속성 검수**(LLM 대조, 불일치·수정 제안 표시). `assetUrl(id)`로 `/api/assets/{id}` 서빙 사용 |
 | 설정 화면 | `/settings` 페이지 | `frontend/app/settings/page.tsx` | LLM base URL·모델·API 키 설정 |
 | API 클라이언트 | `api.ts` | `frontend/lib/api.ts` | 프론트엔드의 모든 백엔드 통신은 이 단일 모듈을 경유한다 |
+| 연속성 검수 | `ContinuityResult` | `backend/api/continuity.py` → `POST /api/projects/{id}/continuity/check?shot_id=`, `GET .../continuity/jobs/{job_id}` | **비동기 Job** — 컷의 image/video 프롬프트를 저장된 캐릭터 바이블·세계관과 대조해 얼굴/의상/소품/조명/공간 불일치+수정 제안. LLM 미설정 시 Job FAILED에 오류 보존. 프롬프트 없으면 400 |
 
 ## 미구현 (백엔드 전용 / 계획)
 

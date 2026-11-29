@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from .api.approvals import router as approvals_router
 from .api.assets import router as assets_router
 from .api.bible import router as bible_router
+from .api.continuity import router as continuity_router
 from .api.documents import router as documents_router
 from .api.generate import router as generate_router
 from .api.projects import router as projects_router
@@ -66,6 +67,7 @@ app.include_router(script_router, prefix=API_PREFIX)
 app.include_router(approvals_router, prefix=API_PREFIX)
 app.include_router(generate_router, prefix=API_PREFIX)
 app.include_router(assets_router, prefix=API_PREFIX)
+app.include_router(continuity_router, prefix=API_PREFIX)
 
 # LLM 설정 — 프론트엔드(Next.js /settings 페이지)는 /api/settings/llm 호출.
 app.include_router(settings_router, prefix=API_PREFIX)

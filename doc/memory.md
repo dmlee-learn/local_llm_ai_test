@@ -144,7 +144,16 @@
 - TestClient로 엔드포인트 실측: `POST/GET /api/projects/{id}/approvals`, `GET /api/projects/{id}` 404/정상, `GET /api/settings/llm` 필드 정합
 
 **다음 단계 (남은 MVP 갭)**:
-- 연속성 검수 (Phase 2)
+- (없음 — Phase 1·2 핵심 기능 완료)
+
+**완료 — 2026-11-29 연속성 검수 (Phase 2)**:
+- `backend/schemas/continuity_schemas.py` (신규) — `ContinuityIssue`(category/severity/character/description/suggestion, 무효 값 기본값 강제)·`ContinuityResult` (LLM 출력 스키마 검증)
+- `backend/agents/continuity_agent.py` (신규) — 컷의 image/video 프롬프트를 저장된 캐릭터 바이블(visual_identity·appearance)·세계관(조명·색상·공간)과 대조, 불일치+수정 제안. LLM 판단만 (원칙 §2-3 준수)
+- `backend/api/continuity.py` (신규) — `POST /api/projects/{id}/continuity/check?shot_id=` (비동기 Job, PENDING 즉시 반환) + `GET .../continuity/jobs/{job_id}` 폴링. 프롬프트 없으면 400
+- `main.py` — continuity_router 등록
+- `ProductionTab.tsx` — "연속성 검수 (LLM)" 버튼 + 결과 패널 (일관 시 success/불일치 시 severity 뱃지·카테고리·설명·수정 제안), 2초 폴링
+- `api.ts` — `checkContinuity`/`getContinuityJob` + `ContinuityResult`/`ContinuityIssue` 타입
+- 검증: TestClient 실측 — check 201(PENDING) → 2초 후 FAILED(LLM 미설정, 오류 보존) / bad shot 400·404 / 스키마 무효 category·severity 강제확인 / ruff·pytest·tsc·build 전부 통과
 
 **완료 — 2026-11-29 대시보드 승인 대기 수 + 프롬프트 직접 편집**:
 - `GET /api/projects`·`GET /api/projects/{id}` 응답에 `pending_reviews` 추가 (REVIEW 상태 캐릭터+세계관 수, `ProjectOut` 스키마에 필드 추가)
