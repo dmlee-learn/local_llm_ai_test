@@ -32,6 +32,8 @@ _diag_*.py
 _diag_*.txt
 _pip_reinstall.log
 _pipdl.txt
+_pip.log
+_check.log
 _wheel_dl/
 
 # === Environment / secrets ===

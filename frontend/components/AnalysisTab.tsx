@@ -2,13 +2,17 @@
 
 import { useState } from "react";
 import { api, type AnalysisResult } from "@/lib/api";
+
+type AnalysisChar = { name: string; role?: string | null };
+type AnalysisEp = { title: string; summary?: string | null };
+type LooseResult = Partial<AnalysisResult> & { logline?: string; characters?: AnalysisChar[]; episodes?: AnalysisEp[] };
 import {
   Alert, Badge, Button, Card, EmptyState, Field, inputCls, SectionTitle, Spinner,
 } from "@/components/ui";
 
 export default function AnalysisTab({ projectId }: { projectId: number }) {
   const [text, setText] = useState("");
-  const [result, setResult] = useState<AnalysisResult | null>(null);
+  const [result, setResult] = useState<LooseResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [building, setBuilding] = useState(false);
   const [built, setBuilt] = useState(false);
@@ -20,7 +24,7 @@ export default function AnalysisTab({ projectId }: { projectId: number }) {
     setBuilt(false);
     setError(null);
     try {
-      setResult(await api.analyzeBible(projectId, text.trim() || undefined));
+      setResult(await api.analyzeSource(projectId, text.trim() || undefined));
     } catch (e) {
       setError(e instanceof Error ? e.message : "분석에 실패했습니다.");
     } finally {

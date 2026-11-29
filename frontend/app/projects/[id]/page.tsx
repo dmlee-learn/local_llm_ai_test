@@ -9,12 +9,16 @@ import DocumentsTab from "@/components/DocumentsTab";
 import AnalysisTab from "@/components/AnalysisTab";
 import BibleTab from "@/components/BibleTab";
 import ScriptTab from "@/components/ScriptTab";
+import ApprovalsTab from "@/components/ApprovalsTab";
+import ProductionTab from "@/components/ProductionTab";
 
 const TABS = [
   { key: "documents", label: "원작 문서" },
   { key: "analysis", label: "분석" },
   { key: "bible", label: "바이블" },
   { key: "script", label: "시나리오·콘티" },
+  { key: "production", label: "이미지·영상 제작" },
+  { key: "approvals", label: "검수·승인" },
 ] as const;
 
 type TabKey = (typeof TABS)[number]["key"];
@@ -79,6 +83,8 @@ export default function ProjectPage() {
         {tab === "analysis" && <AnalysisTab projectId={projectId} />}
         {tab === "bible" && <BibleTab projectId={projectId} />}
         {tab === "script" && <ScriptTab projectId={projectId} />}
+        {tab === "production" && <ProductionTab projectId={projectId} />}
+        {tab === "approvals" && <ApprovalsTab projectId={projectId} />}
       </div>
     </div>
   );

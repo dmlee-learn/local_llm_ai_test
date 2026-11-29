@@ -24,6 +24,7 @@ class ProjectOut(BaseModel):
     description: str | None = None
     status: str
     created_at: datetime
+    pending_reviews: int = 0
 
 
 # ---------------------------------------------------------------- documents

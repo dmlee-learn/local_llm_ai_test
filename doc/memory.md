@@ -126,9 +126,7 @@
  - **수정**: 임시 파일(`_api_new.txt`)에 새 내용을 LF로 작성한 뒤 Python으로 CRLF 변환하여 `api.ts`에 기록, 임시 파일 삭제. 재작성 성공.
  - **교훈** → G-007
 
-## 진행 중 작업 (WIP) — 2026-11-29 중단 시점
-
-### 목표: 프론트엔드 검수·승인 UI + API 클라이언트 정합성 확보
+## 완료된 작업 — 2026-11-29 프론트엔드 검수·승인 UI + API 클라이언트 정합성
 
 **완료**:
 - `backend/schemas/api_schemas.py`: `SceneOut`에 `shots` 포함 (장면/컷 트리 표시용)
@@ -136,25 +134,38 @@
   - `Project.title` (기존 `name` → `title`, ProjectCreate와 일치)
   - `BibleEntry.entity_type` / `content` (기존 `kind` / `data` → 수정, BibleTab 크래시 원인 제거용)
   - documents upload/text, bible analyze/build/characters/world, script breakdown/save/get, approvals list/create
-- 신규 컴포넌트: `frontend/components/Stamp.tsx`, `frontend/components/PipelineRail.tsx`
+  - 신규: `getProject`, `STATUS_LABEL`, `LLMSettings`/`SettingSource`/`AnalysisResult` 타입, `getLLMSettings`/`saveLLMSettings`, `breakdownScript` → `EpisodeOut[]`
+- 신규 컴포넌트: `frontend/components/Stamp.tsx`, `frontend/components/PipelineRail.tsx`, `frontend/components/ApprovalsTab.tsx`
+- 깨진 파일 일괄 정합: `app/page.tsx`(`projects`), `app/projects/[id]/page.tsx`(`getProject`), `app/settings/page.tsx`(LLM 설정 API + source badge 방어적 룩업), `AnalysisTab`(`analyzeSource`/타입), `DocumentsTab`(`DocumentOut`/`documents`), `ScriptTab`(`script`)
+- `BibleTab.tsx`: `entry.content` 사용 + 각 캐릭터/세계관 항목에 **승인/반려 버튼 + 의견 입력** (api.submitApproval → 상태 갱신 후 자동 리로드)
+- `app/projects/[id]/page.tsx`: **검수·승인 탭** 추가 (ApprovalsTab — 승인 이력 최신순: 결정/대상/버전/의견/승인자/시점)
+- `scripts/check.ps1`: ruff를 `.venv\Scripts\ruff.exe` 경로로 직접 호출 (PATH 미등록 환경에서 `ruff` 커맨드 실패 방지)
+- 검증: `tsc --noEmit` 통과, `npm run build` 통과 (5개 라우트), `scripts/check.ps1` 3단계 전부 통과 (ruff clean / pytest 3 passed / next lint informational warning만)
+- TestClient로 엔드포인트 실측: `POST/GET /api/projects/{id}/approvals`, `GET /api/projects/{id}` 404/정상, `GET /api/settings/llm` 필드 정합
 
-**남은 작업 (다음 세션)**:
-1. `npx tsc --noEmit` 오류 수정 — api.ts 재작성으로 기존 이름이 사라져 다음 파일들이 깨짐:
-   - `app/page.tsx`: `listProjects` → `projects`
-   - `app/projects/[id]/page.tsx`: `getProject` 누락 — 백엔드에는 `GET /api/projects/{id}`가 있으므로 api.ts에 `getProject(id)` 추가 필요
-   - `app/settings/page.tsx`: `LLMSettings`, `SettingSource`, `getLLMSettings`, `saveLLMSettings` — api.ts에 LLM 설정 API가 없음. 백엔드 `/api/settings/llm`(GET/PUT) 클라이언트 메서드를 api.ts에 추가 필요
-   - `components/AnalysisTab.tsx`: `AnalysisResult` 타입, `analyzeBible` → `analyzeSource`
-   - `components/BibleTab.tsx`: `STATUS_LABEL`, `entry.data` → `entry.content`, `listCharacters` → `characters`, `getWorld` → `world`
-   - `components/DocumentsTab.tsx`: `SourceDocument` → `DocumentOut`, `listDocuments` → `documents`
-   - `components/ScriptTab.tsx`: `listScripts` → `script`, breakdown 결과 타입 처리
-2. `frontend/components/BibleTab.tsx` 수정 — `entry.content` / `entry.entity_type` 사용 (BibleOut 정합)
-3. `frontend/components/ApprovalsTab.tsx` 신규 작성 — 승인 이력 목록 + 승인/반려/수정요청 컨트롤 (`api.approvals`, `api.submitApproval`)
-4. `frontend/app/projects/[id]/page.tsx`에 검수·승인 탭 추가
-5. 대시보드/워크스페이스 페이지의 파이프라인 흐름 점검
-6. `npx tsc --noEmit` + `npm run build` 통과 확인, 실행 중인 백엔드와 연동 테스트
-7. `.agents/skills/verify/feature-map.md`, `.cline/skills/verify/feature-map.md` 갱신
+**다음 단계 (남은 MVP 갭)**:
+- 연속성 검수 (Phase 2)
+
+**완료 — 2026-11-29 대시보드 승인 대기 수 + 프롬프트 직접 편집**:
+- `GET /api/projects`·`GET /api/projects/{id}` 응답에 `pending_reviews` 추가 (REVIEW 상태 캐릭터+세계관 수, `ProjectOut` 스키마에 필드 추가)
+- 대시보드(`app/page.tsx`) 프로젝트 카드에 "승인 대기 N" 뱃지 (0이면 비표시)
+- `GET /api/projects/{id}/generate/prompts/{shot_id}` 신규 — 최신 image/video 프롬프트 조회
+- `ProductionTab`: 컷 선택 시 기존 프롬프트 자동 로드, `<pre>` 읽기 전용 → **editable `<textarea>`** (LLM 생성 결과도 수정 가능), 생성 버튼은 프롬프트 비어있으면 비활성, LLM 재생성 시 덮어쓰기 확인 창
+- 검증: TestClient 실측 — list/detail `pending_reviews` 2(REVIEW 캐릭터 1 + 세계관 1, APPROVED 제외), `GET prompts` 최신 버전(v2/video-v1) 반환
+
+**완료 — 2026-11-29 ComfyUI 비동기 Job + 자재 서빙 + 제작 탭**:
+- `POST /api/projects/{id}/generate` — Job(PENDING) 생성 후 즉시 201 반환, `BackgroundTasks`로 `_run_comfyui_job` 실행 (ComfyUI 폴링·Asset 저장은 별도 세션에서)
+- `GET /api/projects/{id}/generate/jobs/{job_id}` — Job 상태·result·error·assets (프론트엔드 폴링용)
+- `GET /api/projects/{id}/generate/assets?shot_id=` — 프로젝트/컷별 결과물 목록
+- `GET /api/assets/{asset_id}?download=` — 저장된 파일 서빙 (inline/attachment, kind별 MIME)
+- `POST /api/projects/{id}/generate/prompts/{shot_id}` — shot_id를 경로 파라미터로 (기존 함수 인자 방식 → REST 관례 정합)
+- `frontend/components/ProductionTab.tsx` 신규 — 컷 목록 선택 → 프롬프트 생성(LLM) → 이미지/영상 생성 → Job 2초 간격 폴링 → 결과물 미리보기(이미지 `<img>`/영상 `<video>`)
+- `api.ts`: `makeShotPrompts`/`generate`/`getJob`/`assets`/`assetUrl` + `JobOut`/`AssetOut`/`GenerateResult` 타입
+- `page.tsx`: "이미지·영상 제작" 탭 추가 (시나리오·콘티 → 검수·승인 사이)
+- 검증: TestClient 실측 — generate 201(PENDING) → 2초 후 job FAILED(COMFYUI_WORKFLOW_IMAGE 미설정, ComfyUI 미연결 환경 정상 동작) / assets 200 [] / job·asset 404 / prompts 없는 shot에 generate 400
 
 **참고**:
 - 백엔드 `BibleOut`은 `entity_type`(character|world_setting) / `content`(dict) 구조.
 - `ProjectCreate`는 `title` 필드를 요구 (`name` 아님).
 - 이 저장소 파일은 CRLF — 편집 전 G-007 확인.
+- 승인 decision은 `APPROVED`/`REJECTED`/`REVISION` (entity 상태 갱신: REJECTED→REJECTED 등).

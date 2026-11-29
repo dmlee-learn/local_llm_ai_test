@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type SourceDocument } from "@/lib/api";
+import { api, type DocumentOut } from "@/lib/api";
 import {
   Alert, Badge, Button, Card, EmptyState, Field, inputCls, SectionTitle, Spinner,
 } from "@/components/ui";
 
 export default function DocumentsTab({ projectId }: { projectId: number }) {
-  const [docs, setDocs] = useState<SourceDocument[] | null>(null);
+  const [docs, setDocs] = useState<DocumentOut[] | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -15,7 +15,7 @@ export default function DocumentsTab({ projectId }: { projectId: number }) {
 
   const load = useCallback(async () => {
     try {
-      setDocs(await api.listDocuments(projectId));
+      setDocs(await api.documents(projectId));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "문서 목록을 불러오지 못했습니다.");

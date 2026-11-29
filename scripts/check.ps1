@@ -13,6 +13,7 @@ Set-Location $Root
 
 $VenvPytest = Join-Path $Root ".venv\Scripts\pytest.exe"
 $VenvPip    = Join-Path $Root ".venv\Scripts\pip.exe"
+$VenvRuff   = Join-Path $Root ".venv\Scripts\ruff.exe"
 
 $Failed  = $false
 $Skipped = @()
@@ -23,7 +24,7 @@ function Write-Step { param([string]$Msg) Write-Host "`n==> $Msg" -ForegroundCol
 # 1. Python 정적 분석 (ruff — 없으면 .venv에 자동 설치)
 # ------------------------------------------------------------------
 Write-Step "1/3 [Static Analysis] ruff check backend/"
-if (-not (Get-Command ruff -ErrorAction SilentlyContinue)) {
+if (-not (Test-Path $VenvRuff)) {
     Write-Host "ruff가 .venv에 없습니다 — 자동 설치 중..." -ForegroundColor Yellow
     & $VenvPip install ruff
     if ($LASTEXITCODE -ne 0) {
@@ -31,7 +32,7 @@ if (-not (Get-Command ruff -ErrorAction SilentlyContinue)) {
         exit 1
     }
 }
-& ruff check backend/
+& $VenvRuff check backend/
 if ($LASTEXITCODE -ne 0) { $Failed = $true }
 
 # ------------------------------------------------------------------

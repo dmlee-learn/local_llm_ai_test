@@ -16,7 +16,7 @@ export default function Home() {
 
   const load = useCallback(async () => {
     try {
-      setProjects(await api.listProjects());
+      setProjects(await api.projects());
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "프로젝트 목록을 불러오지 못했습니다.");
@@ -107,7 +107,14 @@ export default function Home() {
             {projects.map((p) => (
               <Card key={p.id} className="relative transition-shadow hover:shadow-md">
                 <Link href={`/projects/${p.id}`} className="block">
-                  <h2 className="font-display text-lg leading-snug">{p.title}</h2>
+                  <div className="flex items-start justify-between gap-2">
+                    <h2 className="font-display text-lg leading-snug">{p.title}</h2>
+                    {p.pending_reviews > 0 && (
+                      <span className="shrink-0 rounded-sm border border-accent/40 bg-accent/5 px-1.5 py-0.5 text-[11px] leading-none text-accent-deep">
+                        승인 대기 {p.pending_reviews}
+                      </span>
+                    )}
+                  </div>
                   {p.description && (
                     <p className="mt-2 line-clamp-2 text-sm text-soft">{p.description}</p>
                   )}

@@ -50,7 +50,7 @@ export default function ScriptTab({ projectId }: { projectId: number }) {
 
   const load = useCallback(async () => {
     try {
-      setEpisodes(await api.listScripts(projectId));
+      setEpisodes(await api.script(projectId));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "시나리오를 불러오지 못했습니다.");

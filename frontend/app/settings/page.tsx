@@ -58,16 +58,17 @@ export default function SettingsPage() {
     }
   }
 
-  function sourceOf(key: string): SettingSource | null {
+  function sourceOf(key: string): string | null {
     return settings?.source?.[key] ?? null;
   }
 
   function SourceBadge({ field }: { field: "api_base" | "model" | "api_key" }) {
     const src = sourceOf(field);
     if (!src) return null;
+    const label = (SOURCE_LABEL as Record<string, string>)[src] ?? src;
     return (
-      <Badge tone={src === "file" ? "accent" : "muted"} title={`현재 값의 출처: ${SOURCE_LABEL[src]}`}>
-        {SOURCE_LABEL[src]}
+      <Badge tone={src === "file" ? "accent" : "muted"} title={`현재 값의 출처: ${label}`}>
+        {label}
       </Badge>
     );
   }

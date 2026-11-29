@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ..agents.prompt_agent import make_prompts
 from ..config import COMFYUI_BASE_URL, STORAGE_ROOT
-from ..database import get_db
+from ..database import SessionLocal, get_db
 from ..models.db_models import (
+    Asset,
     Character,
     Job,
     Prompt,
@@ -29,7 +30,7 @@ def _llm() -> LLMService:
     return LLMService()
 
 
-@router.post("/prompts")
+@router.post("/prompts/{shot_id}")
 def make_shot_prompts(project_id: int, shot_id: int,
                       db: Session = Depends(get_db)) -> dict:
     """1개 컷의 image/video 프롬프트 생성 (DB에 Prompt 버전으로 저장)."""
@@ -67,45 +68,100 @@ def _episode_project(db: Session, episode_id: int) -> int:
     return ep.project_id if ep else -1
 
 
+def _run_comfyui_job(job_id: int) -> None:
+    """백그라운드에서 ComfyUI 생성을 실행하고 Job 상태를 갱신한다.
+
+    Job 경계: 어떤 실패든 FAILED 상태로 기록해 입력값/오류 로그를 보존한다 (agents.md 12번).
+    """
+    db = SessionLocal()
+    try:
+        job = db.get(Job, job_id)
+        if not job:
+            return
+        input_payload = job.input_payload or {}
+        project_id = job.project_id
+        shot_id = input_payload.get("shot_id")
+        kind = job.kind
+        try:
+            comfy = ComfyUIService(base_url=COMFYUI_BASE_URL)
+            result = comfy.generate(kind, _prompt_text(db, project_id, shot_id, kind),
+                                    width=input_payload.get("width", 1024),
+                                    height=input_payload.get("height", 576))
+            files = result.get("files", [])
+            if files:
+                asset_path: str | None = None
+                try:
+                    data = httpx.get(files[0], timeout=120).content
+                    asset_path = save_asset(STORAGE_ROOT, project_id, kind, data=data)
+                except (httpx.HTTPError, OSError):
+                    asset_path = save_asset(STORAGE_ROOT, project_id, kind, url=files[0])
+                db.add(Asset(project_id=project_id, shot_id=shot_id, kind=kind,
+                             file_path=asset_path, job_id=job.id))
+            job.status = "SUCCEEDED"
+            job.result = {"prompt_id": result.get("prompt_id"), "files": files}
+        except Exception as e:  # noqa: BLE001
+            job.status = "FAILED"
+            job.error_log = str(e)
+        db.commit()
+    finally:
+        db.close()
+
+
 @router.post("", response_model=GenerateOut, status_code=201)
-def generate(project_id: int, payload: GenerateRequest,
+def generate(project_id: int, payload: GenerateRequest, background_tasks: BackgroundTasks,
              db: Session = Depends(get_db)) -> dict:
-    """ComfyUI로 이미지/영상 생성. Job으로 상태 추적."""
+    """ComfyUI 이미지/영상 생성 — Job을 만들어 즉시 반환하고 백그라운드에서 실행한다."""
     if not db.get(Shot, payload.shot_id):
         raise HTTPException(404, "컷을 찾을 수 없습니다.")
-    job = Job(project_id=project_id, kind=payload.kind, status="RUNNING",
+    _prompt_text(db, project_id, payload.shot_id, payload.kind)  # 없으면 400
+    job = Job(project_id=project_id, kind=payload.kind, status="PENDING",
               input_payload={"shot_id": payload.shot_id, "width": payload.width,
                              "height": payload.height})
     db.add(job)
     db.commit()
-    try:
-        comfy = ComfyUIService(base_url=COMFYUI_BASE_URL)
-        result = comfy.generate(payload.kind, _prompt_text(db, project_id, payload.shot_id, payload.kind),
-                                width=payload.width, height=payload.height)
-        files = result.get("files", [])
-        asset_path = None
-        if files:
-            try:
-                data = httpx.get(files[0], timeout=120).content
-                asset_path = save_asset(STORAGE_ROOT, project_id,
-                                        payload.kind, data=data)
-            except (httpx.HTTPError, OSError):
-                asset_path = save_asset(STORAGE_ROOT, project_id,
-                                        payload.kind, url=files[0])
-        job.status = "SUCCEEDED"
-        job.result = {"prompt_id": result.get("prompt_id"), "files": files}
-        if asset_path:
-            from ..models.db_models import Asset as A
-            db.add(A(project_id=project_id, shot_id=payload.shot_id,
-                     kind=payload.kind, file_path=asset_path, job_id=job.id))
-    # Job 경계: 어떤 실패든 FAILED 상태로 기록해 입력값/오류 로그를 보존한다 (agents.md 12번)
-    except Exception as e:  # noqa: BLE001
-        job.status = "FAILED"
-        job.error_log = str(e)
-    db.commit()
     db.refresh(job)
-    return {"job_id": job.id, "status": job.status,
-            "result": job.result, "error": job.error_log}
+    background_tasks.add_task(_run_comfyui_job, job.id)
+    return {"job_id": job.id, "status": job.status, "result": None, "error": None}
+
+
+@router.get("/prompts/{shot_id}")
+def get_shot_prompts(project_id: int, shot_id: int, db: Session = Depends(get_db)) -> dict:
+    """1개 컷의 최신 image/video 프롬프트 조회 (편집 화면 초기화용)."""
+    if not db.get(Shot, shot_id):
+        raise HTTPException(404, "컷을 찾을 수 없습니다.")
+    out: dict[str, str | None] = {}
+    for kind in ("image", "video"):
+        p = (db.query(Prompt).filter_by(project_id=project_id, shot_id=shot_id, kind=kind)
+             .order_by(Prompt.version.desc()).first())
+        out[f"{kind}_prompt"] = p.text if p else None
+    return out
+
+
+# ---------------------------------------------------------------- jobs / assets
+@router.get("/jobs/{job_id}")
+def get_job(project_id: int, job_id: int, db: Session = Depends(get_db)) -> dict:
+    """생성 작업 상태 조회 — 프론트엔드 폴링용."""
+    job = db.get(Job, job_id)
+    if not job or job.project_id != project_id:
+        raise HTTPException(404, "작업을 찾을 수 없습니다.")
+    assets = (db.query(Asset).filter_by(job_id=job.id).all())
+    return {"job_id": job.id, "kind": job.kind, "status": job.status,
+            "result": job.result, "error": job.error_log,
+            "created_at": job.created_at.isoformat() if job.created_at else None,
+            "assets": [{"id": a.id, "kind": a.kind, "file_path": a.file_path} for a in assets]}
+
+
+@router.get("/assets")
+def list_assets(project_id: int, shot_id: int | None = None, db: Session = Depends(get_db)) -> list:
+    """프로젝트의 생성 결과물 목록 (최신순)."""
+    q = db.query(Asset).filter_by(project_id=project_id)
+    if shot_id is not None:
+        q = q.filter_by(shot_id=shot_id)
+    assets = q.order_by(Asset.id.desc()).all()
+    return [{"id": a.id, "shot_id": a.shot_id, "kind": a.kind,
+             "file_path": a.file_path, "job_id": a.job_id,
+             "created_at": a.created_at.isoformat() if a.created_at else None}
+            for a in assets]
 
 
 def _prompt_text(db: Session, project_id: int, shot_id: int, kind: str) -> str:

@@ -34,17 +34,42 @@ def create_project(payload: ProjectCreate, db: Session = Depends(get_db)) -> Pro
     return p
 
 
+def _pending_reviews(db: Session, project_id: int) -> int:
+    """검토 대기(REVIEW) 상태의 캐릭터·세계관 수 — 대시보드 승인 대기 뱃지용."""
+    chars = db.query(Character.id).filter_by(project_id=project_id, status="REVIEW").count()
+    worlds = db.query(WorldSetting.id).filter_by(project_id=project_id, status="REVIEW").count()
+    return chars + worlds
+
+
 @router.get("", response_model=list[ProjectOut])
-def list_projects(db: Session = Depends(get_db)) -> list[Project]:
-    return db.query(Project).order_by(Project.id.desc()).all()
+def list_projects(db: Session = Depends(get_db)) -> list[dict]:
+    projects = db.query(Project).order_by(Project.id.desc()).all()
+    return [
+        {
+            "id": p.id,
+            "title": p.title,
+            "description": p.description,
+            "status": p.status,
+            "created_at": p.created_at,
+            "pending_reviews": _pending_reviews(db, p.id),
+        }
+        for p in projects
+    ]
 
 
 @router.get("/{project_id}", response_model=ProjectOut)
-def get_project(project_id: int, db: Session = Depends(get_db)) -> Project:
+def get_project(project_id: int, db: Session = Depends(get_db)) -> dict:
     p = db.get(Project, project_id)
     if not p:
         raise HTTPException(404, "프로젝트를 찾을 수 없습니다.")
-    return p
+    return {
+        "id": p.id,
+        "title": p.title,
+        "description": p.description,
+        "status": p.status,
+        "created_at": p.created_at,
+        "pending_reviews": _pending_reviews(db, project_id),
+    }
 
 
 @router.delete("/{project_id}", status_code=204)
