@@ -1,6 +1,7 @@
 """AIDramaAgent — FastAPI 애플리케이션 진입점."""
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -20,7 +21,15 @@ from .services.llm_service import LLMNotConfiguredError
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
-app = FastAPI(title="AIDramaAgent API", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """애플리케이션 시작/종료 훅 (on_event 대체 — on_event는 deprecated)."""
+    init_db()
+    yield
+
+
+app = FastAPI(title="AIDramaAgent API", version="0.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -29,11 +38,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-@app.on_event("startup")
-def _startup() -> None:
-    init_db()
 
 
 @app.exception_handler(LLMNotConfiguredError)

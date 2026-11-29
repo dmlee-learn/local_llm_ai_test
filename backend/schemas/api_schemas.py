@@ -77,6 +77,16 @@ class ScriptRequest(BaseModel):
     episodes: list[dict] | None = None  # 이전에 분해한 결과 재사용
 
 
+class ShotOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    number: int
+    camera: str | None = None
+    action: str | None = None
+    character_codes: list[str] = []
+
+
 class SceneOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -86,16 +96,7 @@ class SceneOut(BaseModel):
     location: str | None = None
     time_of_day: str | None = None
     summary: str | None = None
-
-
-class ShotOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    number: int
-    camera: str | None = None
-    action: str | None = None
-    character_codes: list[str] = []
+    shots: list[ShotOut] = []
 
 
 class ScriptOut(BaseModel):

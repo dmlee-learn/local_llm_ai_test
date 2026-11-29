@@ -38,6 +38,15 @@
 - **Job 경계의 광범위 `except Exception`은 의도적** (agents.md 12번: 실패 시 입력값/오류 로그 보존). 이런 곳에는 `# noqa: BLE001` + 이유 설명 주석을 붙인다.
 - lint 수정 후 반드시 `pytest backend/tests -v`로 회귀 확인한다. 특히 SQLAlchemy 모델(`db_models.py`)의 타입 어노테이션·forward reference가 자동 수정에 영향을 받을 수 있다.
 
+### G-006 생성기 스크립트 실행 후 파일 상태 검증 — 2026-11-29
+ - `setup_agent_env*.py` 같은 **에이전트 환경/파일 생성기를 실행한 뒤에는 반드시 `git status`로 예상치 못한 덮어쓰기가 없는지 확인**한다. (P-006 참고)
+ - 생성기는 기존 커스터마이징 파일(`scripts/check.ps1`, `agents.md` 등)을 골격 템플릿으로 **덮어쓸 수 있다**. 실행 후 핵심 스크립트가 TODO 골격으로 회귀했다면 `git restore <file>`로 복원한다.
+ - FastAPI 앱은 **`on_event` 대신 lifespan 핸들러**를 사용한다 (`contextlib.asynccontextmanager` + `FastAPI(..., lifespan=...)`). on_event는 deprecated이다. (P-007 참고)
+
+### G-007 CRLF 파일 편집 전략 — 2026-11-29
+ - 이 저장소의 텍스트 파일(특히 `frontend/` 하위)은 **CRLF 줄바꿈**을 사용한다. editor 도구의 old_text 매칭은 줄바꿈 문자까지 정확히 일치해야 하므로, LF 기반 old_text로 CRLF 파일을 편집하면 실패가 발생한다. (P-008 참고)
+ - **대안**: ① 임시 파일에 새 전체 내용을 LF로 작성 → ② Python으로 CRLF 변환 후 대상 파일에 기록 → ③ 임시 파일 삭제. 부분 편집이 필요한 경우에도 먼저 read_files로 현재 내용과 줄바꿈을 확인한다.
+
 ## 문제 기록
 
 ### P-001 프로젝트 생성 404 — 프론트엔드/백엔드 API 경로 불일치
@@ -93,3 +102,59 @@
 - **검증**: `ruff check backend/` → `All checks passed!`, `pytest backend/tests -v` → 3 passed, `scripts/check.bat` → 3단계 전부 통과, `EXIT_CODE=0`.
 - **교훈** → G-005
 
+### P-006 에이전트 환경 생성기가 커밋된 check.ps1을 골격으로 덮어씀
+ - **날짜**: 2026-11-29
+ - **증상**: `scripts/check.bat` 실행 시 "1/2 [Static Analysis] ... TODO" 골격 출력만 나오고 lint/테스트가 전혀 수행되지 않음. P-004에서 해결했던 상태가 재발.
+ - **원인**: 커밋(`dafe9e6`) 이후 `setup_agent_env-v4.py`(에이전트 환경 생성기 v4)가 실행되어 `scripts/check.ps1`을 TODO 골격으로 재생성(덮어쓰기), `agents.md`에는 AGENT-FOUNDATION 섹션을 추가. git status에서 ` M scripts/check.ps1`, ` M agents.md`, `?? setup_agent_env-v4.py`로 확인됨.
+ - **수정**:
+    1. `git restore scripts/check.ps1`로 커밋된 실제 3단계 스크립트(ruff+pytest+next lint) 복원.
+    2. `agents.md`의 AGENT-FOUNDATION 추가는 파괴적(destroying)이 아닌 부가적이므로 유지.
+ - **검증**: 복원 후 `scripts/check.bat` → 3단계 전부 통과 (ruff clean / pytest 3 passed / next lint informational warning만).
+ - **교훈** → G-006
+
+### P-007 FastAPI on_event deprecated 경고 — lifespan으로 마이그레이션
+ - **날짜**: 2026-11-29
+ - **증상**: `pytest` 실행 시 `backend/main.py:34`에서 `DeprecationWarning: on_event is deprecated, use lifespan event handlers instead`.
+ - **원인**: `@app.on_event("startup")` 패턴은 FastAPI에서 비권장(deprecated)으로 전환됨.
+ - **수정**: `backend/main.py`를 `contextlib.asynccontextmanager` 기반 `lifespan` 핸들러로 마이그레이션 (`FastAPI(..., lifespan=lifespan)`). startup 로직(`init_db()`)은 동일하게 유지.
+ - **검증**: `pytest backend/tests -v` → 3 passed, on_event DeprecationWarning 소멸 (남은 경고는 site-packages 내부 StarletteDeprecationWarning — 우리 코드에서 수정 불가).
+
+### P-008 api.ts 전체 재작성 실패 — CRLF 줄바꿈 불일치
+ - **날짜**: 2026-11-29
+ - **증상**: `frontend/lib/api.ts`를 백엔드 스키마에 맞춰 전체 교체하려 했으나 editor 도구가 old_text를 찾지 못해 실패.
+ - **원인**: 파일이 CRLF 줄바꿈을 사용하는 반면 편집 요청의 old_text는 LF 기반이었음.
+ - **수정**: 임시 파일(`_api_new.txt`)에 새 내용을 LF로 작성한 뒤 Python으로 CRLF 변환하여 `api.ts`에 기록, 임시 파일 삭제. 재작성 성공.
+ - **교훈** → G-007
+
+## 진행 중 작업 (WIP) — 2026-11-29 중단 시점
+
+### 목표: 프론트엔드 검수·승인 UI + API 클라이언트 정합성 확보
+
+**완료**:
+- `backend/schemas/api_schemas.py`: `SceneOut`에 `shots` 포함 (장면/컷 트리 표시용)
+- `frontend/lib/api.ts` 전체 재작성 — 백엔드 엔드포인트·스키마와 정합:
+  - `Project.title` (기존 `name` → `title`, ProjectCreate와 일치)
+  - `BibleEntry.entity_type` / `content` (기존 `kind` / `data` → 수정, BibleTab 크래시 원인 제거용)
+  - documents upload/text, bible analyze/build/characters/world, script breakdown/save/get, approvals list/create
+- 신규 컴포넌트: `frontend/components/Stamp.tsx`, `frontend/components/PipelineRail.tsx`
+
+**남은 작업 (다음 세션)**:
+1. `npx tsc --noEmit` 오류 수정 — api.ts 재작성으로 기존 이름이 사라져 다음 파일들이 깨짐:
+   - `app/page.tsx`: `listProjects` → `projects`
+   - `app/projects/[id]/page.tsx`: `getProject` 누락 — 백엔드에는 `GET /api/projects/{id}`가 있으므로 api.ts에 `getProject(id)` 추가 필요
+   - `app/settings/page.tsx`: `LLMSettings`, `SettingSource`, `getLLMSettings`, `saveLLMSettings` — api.ts에 LLM 설정 API가 없음. 백엔드 `/api/settings/llm`(GET/PUT) 클라이언트 메서드를 api.ts에 추가 필요
+   - `components/AnalysisTab.tsx`: `AnalysisResult` 타입, `analyzeBible` → `analyzeSource`
+   - `components/BibleTab.tsx`: `STATUS_LABEL`, `entry.data` → `entry.content`, `listCharacters` → `characters`, `getWorld` → `world`
+   - `components/DocumentsTab.tsx`: `SourceDocument` → `DocumentOut`, `listDocuments` → `documents`
+   - `components/ScriptTab.tsx`: `listScripts` → `script`, breakdown 결과 타입 처리
+2. `frontend/components/BibleTab.tsx` 수정 — `entry.content` / `entry.entity_type` 사용 (BibleOut 정합)
+3. `frontend/components/ApprovalsTab.tsx` 신규 작성 — 승인 이력 목록 + 승인/반려/수정요청 컨트롤 (`api.approvals`, `api.submitApproval`)
+4. `frontend/app/projects/[id]/page.tsx`에 검수·승인 탭 추가
+5. 대시보드/워크스페이스 페이지의 파이프라인 흐름 점검
+6. `npx tsc --noEmit` + `npm run build` 통과 확인, 실행 중인 백엔드와 연동 테스트
+7. `.agents/skills/verify/feature-map.md`, `.cline/skills/verify/feature-map.md` 갱신
+
+**참고**:
+- 백엔드 `BibleOut`은 `entity_type`(character|world_setting) / `content`(dict) 구조.
+- `ProjectCreate`는 `title` 필드를 요구 (`name` 아님).
+- 이 저장소 파일은 CRLF — 편집 전 G-007 확인.
