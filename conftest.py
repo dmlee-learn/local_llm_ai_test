@@ -1,0 +1,1 @@
+# pytest가 워크스페이스 루트를 sys.path에 추가하도록 하는 conftest (backend 패키지 임포트용)

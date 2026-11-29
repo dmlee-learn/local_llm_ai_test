@@ -1,0 +1,6 @@
+# Ruff 설정 — scripts/check.ps1의 `ruff check backend/`에 적용됨.
+# 규칙 선택은 ruff 기본값을 그대로 사용한다 (버전별 기본 규칙 집합이 달라질 수 있음).
+
+[lint.flake8-bugbear]
+# FastAPI 표준 패턴: db: Session = Depends(get_db), file: UploadFile = File(...) — B008 면제
+extend-immutable-calls = ["fastapi.Depends", "fastapi.File"]
