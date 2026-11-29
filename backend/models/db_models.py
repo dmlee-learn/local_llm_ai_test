@@ -6,7 +6,7 @@
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -15,7 +15,7 @@ from ..database import Base
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class Project(Base):
@@ -27,7 +27,7 @@ class Project(Base):
     status: Mapped[str] = mapped_column(String(32), default="DRAFT")  # DRAFT/IN_PROGRESS/DONE
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
-    documents: Mapped[list["SourceDocument"]] = relationship(back_populates="project", cascade="all, delete-orphan")
+    documents: Mapped[list[SourceDocument]] = relationship(back_populates="project", cascade="all, delete-orphan")
 
 
 class SourceDocument(Base):
@@ -42,7 +42,7 @@ class SourceDocument(Base):
     char_count: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
-    project: Mapped["Project"] = relationship(back_populates="documents")
+    project: Mapped[Project] = relationship(back_populates="documents")
 
 
 class WorldSetting(Base):
@@ -81,7 +81,7 @@ class Episode(Base):
     summary: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
-    scenes: Mapped[list["Scene"]] = relationship(back_populates="episode", cascade="all, delete-orphan")
+    scenes: Mapped[list[Scene]] = relationship(back_populates="episode", cascade="all, delete-orphan")
 
 
 class Scene(Base):
@@ -97,8 +97,8 @@ class Scene(Base):
     summary: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
-    episode: Mapped["Episode"] = relationship(back_populates="scenes")
-    shots: Mapped[list["Shot"]] = relationship(back_populates="scene", cascade="all, delete-orphan")
+    episode: Mapped[Episode] = relationship(back_populates="scenes")
+    shots: Mapped[list[Shot]] = relationship(back_populates="scene", cascade="all, delete-orphan")
 
 
 class Shot(Base):
@@ -114,7 +114,7 @@ class Shot(Base):
     video_prompt_id: Mapped[int | None] = mapped_column(ForeignKey("prompts.id"), default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
-    scene: Mapped["Scene"] = relationship(back_populates="shots")
+    scene: Mapped[Scene] = relationship(back_populates="shots")
 
 
 class Asset(Base):

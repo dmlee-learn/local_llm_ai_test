@@ -1,8 +1,6 @@
 ﻿"""원작 분석 에이전트 (agents.md 2번): 소설/줄거리 -> 세계관 + 캐릭터 추출."""
 from __future__ import annotations
 
-import json
-
 from ..services.llm_service import LLMService
 
 SYSTEM_PROMPT = """너는 AI 드라마 제작을 위한 원작 분석 전문가다.

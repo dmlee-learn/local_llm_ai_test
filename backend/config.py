@@ -1,7 +1,9 @@
-"""애플리케이션 설정 (env > backend/config.json > 기본값).
+"""애플리케이션 설정 (backend/config.json > env > 기본값).
 
-LLM 설정은 런타임에 변경 가능: Web UI(http://localhost:8000/)에서 저장하면
-`backend/config.json`에 기록되고, 다음 요청부터 즉시 반영된다(재시작 불필요).
+LLM 설정은 런타임에 변경 가능: Web UI에서 저장하면 `backend/config.json`에
+기록되고, 다음 요청부터 즉시 반영된다(재시작 불필요).
+저장된 값이 env 변수보다 우선하므로, UI에서 키를 바꾸면 바로 그 키가 사용된다.
+(env 변수는 최초 배포용 기본값 역할만 한다.)
 """
 from __future__ import annotations
 
@@ -38,21 +40,41 @@ def _env(name: str) -> str:
     return os.environ.get(name, "").strip()
 
 
-def get_llm_config() -> dict:
-    """유효한 LLM 설정을 반환한다.
-
-    우선순위: env 변수 > backend/config.json > 기본값.
-    매 호출마다 파일을 다시 읽으므로 Web UI 변경이 재시작 없이 반영된다.
-    (LLMService는 요청마다 생성되므로 이 함수가 단일 소스 오브 트루스다.)
-    """
+def _resolve(key: str, env_name: str, default: str) -> tuple[str, str]:
+    """(값, 출처)를 반환한다. 우선순위: config.json > env > 기본값."""
     file_cfg = _load_file_settings().get("llm")
     if not isinstance(file_cfg, dict):
         file_cfg = {}
-    return {
-        "api_base": _env("LLM_API_BASE") or str(file_cfg.get("api_base") or DEFAULT_LLM_API_BASE),
-        "api_key": _env("LLM_API_KEY") or str(file_cfg.get("api_key") or ""),
-        "model": _env("LLM_MODEL") or str(file_cfg.get("model") or DEFAULT_LLM_MODEL),
-    }
+    file_val = str(file_cfg.get(key) or "").strip()
+    if file_val:
+        return file_val, "file"
+    env_val = _env(env_name)
+    if env_val:
+        return env_val, "env"
+    return default, "default"
+
+
+def get_llm_config() -> dict:
+    """유효한 LLM 설정을 반환한다.
+
+    우선순위: backend/config.json > env 변수 > 기본값.
+    매 호출마다 파일을 다시 읽으므로 Web UI 변경이 재시작 없이 즉시 반영된다.
+    (LLMService는 요청마다 생성되므로 이 함수가 단일 소스 오브 트루스다.)
+    """
+    return {key: _resolve(key, f"LLM_{key.upper()}", default)[0] for key, default in (
+        ("api_base", DEFAULT_LLM_API_BASE),
+        ("api_key", ""),
+        ("model", DEFAULT_LLM_MODEL),
+    )}
+
+
+def get_llm_config_sources() -> dict:
+    """각 LLM 설정 값의 출처를 반환한다. ("file" | "env" | "default")"""
+    return {key: _resolve(key, f"LLM_{key.upper()}", default)[1] for key, default in (
+        ("api_base", DEFAULT_LLM_API_BASE),
+        ("api_key", ""),
+        ("model", DEFAULT_LLM_MODEL),
+    )}
 
 
 def update_llm_config(patch: dict) -> dict:

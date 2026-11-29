@@ -11,11 +11,13 @@ def extract_text(filename: str, content: bytes) -> str:
         return content.decode("utf-8", errors="replace").strip()
     if ext == ".docx":
         import io
+
         from docx import Document
         doc = Document(io.BytesIO(content))
         return "\n".join(p.text for p in doc.paragraphs).strip()
     if ext == ".pdf":
         import io
+
         from pdfplumber import open_pdf
         parts: list[str] = []
         with open_pdf(io.BytesIO(content)) as pdf:

@@ -5,7 +5,7 @@ story_schemas.py(LLM 출력 검증용)와 분리 — API 경계는 ORM 모델 �
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict
 # ---------------------------------------------------------------- projects
 class ProjectCreate(BaseModel):
     title: str
-    description: Optional[str] = None
+    description: str | None = None
 
 
 class ProjectOut(BaseModel):
@@ -21,7 +21,7 @@ class ProjectOut(BaseModel):
 
     id: int
     title: str
-    description: Optional[str] = None
+    description: str | None = None
     status: str
     created_at: datetime
 
@@ -36,15 +36,15 @@ class DocumentOut(BaseModel):
 
     id: int
     project_id: int
-    filename: Optional[str] = None
+    filename: str | None = None
     char_count: int
     created_at: datetime
 
 
 # ---------------------------------------------------------------- bible
 class AnalyzeRequest(BaseModel):
-    text: Optional[str] = None          # 생략 시 등록된 원작 문서 사용
-    analysis: Optional[dict] = None     # 이전에 분석한 결과 재사용 (LLM 스킵)
+    text: str | None = None          # 생략 시 등록된 원작 문서 사용
+    analysis: dict | None = None     # 이전에 분석한 결과 재사용 (LLM 스킵)
 
 
 class BibleOut(BaseModel):
@@ -52,20 +52,20 @@ class BibleOut(BaseModel):
 
     id: int
     entity_type: str                    # character / world_setting
-    name: Optional[str] = None          # 캐릭터명 (world_setting은 None)
-    character_code: Optional[str] = None
+    name: str | None = None          # 캐릭터명 (world_setting은 None)
+    character_code: str | None = None
     version: int
     status: str
     content: dict[str, Any]
 
     @classmethod
-    def from_character(cls, c) -> "BibleOut":
+    def from_character(cls, c) -> BibleOut:
         return cls(id=c.id, entity_type="character", name=c.name,
                    character_code=c.character_code, version=c.version,
                    status=c.status, content=c.content or {})
 
     @classmethod
-    def from_world(cls, w) -> "BibleOut":
+    def from_world(cls, w) -> BibleOut:
         return cls(id=w.id, entity_type="world_setting", name=None,
                    character_code=None, version=w.version,
                    status=w.status, content=w.content or {})
@@ -74,7 +74,7 @@ class BibleOut(BaseModel):
 # ---------------------------------------------------------------- script
 class ScriptRequest(BaseModel):
     synopsis: str                       # 줄거리 텍스트 (episodes 생략 시 LLM 분해)
-    episodes: Optional[list[dict]] = None  # 이전에 분해한 결과 재사용
+    episodes: list[dict] | None = None  # 이전에 분해한 결과 재사용
 
 
 class SceneOut(BaseModel):
@@ -82,10 +82,10 @@ class SceneOut(BaseModel):
 
     id: int
     number: int
-    title: Optional[str] = None
-    location: Optional[str] = None
-    time_of_day: Optional[str] = None
-    summary: Optional[str] = None
+    title: str | None = None
+    location: str | None = None
+    time_of_day: str | None = None
+    summary: str | None = None
 
 
 class ShotOut(BaseModel):
@@ -93,8 +93,8 @@ class ShotOut(BaseModel):
 
     id: int
     number: int
-    camera: Optional[str] = None
-    action: Optional[str] = None
+    camera: str | None = None
+    action: str | None = None
     character_codes: list[str] = []
 
 
@@ -105,8 +105,8 @@ class ScriptOut(BaseModel):
 
     id: int
     number: int
-    title: Optional[str] = None
-    summary: Optional[str] = None
+    title: str | None = None
+    summary: str | None = None
     scenes: list[SceneOut] = []
 
 
@@ -121,17 +121,17 @@ class GenerateRequest(BaseModel):
 class GenerateOut(BaseModel):
     job_id: int
     status: str
-    result: Optional[dict] = None
-    error: Optional[str] = None
+    result: dict | None = None
+    error: str | None = None
 
 
 # ---------------------------------------------------------------- approvals
 class ApprovalCreate(BaseModel):
     entity_type: str                    # world_setting/character/scene/shot/prompt/asset
     entity_id: int
-    version: Optional[int] = None
+    version: int | None = None
     decision: str                       # APPROVED / REJECTED / REVISION
-    comment: Optional[str] = None
+    comment: str | None = None
 
 
 class ApprovalOut(BaseModel):
@@ -141,8 +141,8 @@ class ApprovalOut(BaseModel):
     project_id: int
     entity_type: str
     entity_id: int
-    version: Optional[int] = None
+    version: int | None = None
     decision: str
-    comment: Optional[str] = None
+    comment: str | None = None
     approved_by: str
     created_at: datetime

@@ -54,7 +54,8 @@ export default function Home() {
   return (
     <div className="mx-auto max-w-5xl px-6 py-10">
       <header>
-        <div className="h-1 w-12 bg-accent" />
+        <Link href="/settings" className="text-xs text-muted hover:text-accent-deep">LLM 설정</Link>
+        <div className="mt-4 h-1 w-12 bg-accent" />
         <h1 className="mt-4 font-display text-3xl tracking-tight">AI 드라마 제작 에이전트</h1>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-soft">
           소설·줄거리를 업로드하면 작품 분석, 캐릭터 바이블, 세계관 설정, 시나리오·콘티 분해까지

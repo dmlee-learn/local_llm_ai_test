@@ -97,6 +97,16 @@ export interface EpisodeOut {
   scenes: SceneOut[];
 }
 
+// LLM 설정 (backend/api/settings.py)
+export type SettingSource = "file" | "env" | "default";
+
+export interface LLMSettings {
+  api_base: string;
+  model: string;
+  api_key_masked: string;
+  source?: Record<string, SettingSource>;
+}
+
 // ---------- 클라이언트 ----------
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -189,6 +199,14 @@ export const api = {
       }),
     }),
   listScripts: (pid: number) => request<EpisodeOut[]>(`/api/projects/${pid}/script`),
+
+  // LLM 설정
+  getLLMSettings: () => request<LLMSettings>("/api/settings/llm"),
+  saveLLMSettings: (patch: { api_base?: string; api_key?: string; model?: string }) =>
+    request<LLMSettings>("/api/settings/llm", {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    }),
 };
 
 // ---------- 포맷 헬퍼 ----------

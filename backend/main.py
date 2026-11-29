@@ -7,15 +7,16 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 
+from .api.approvals import router as approvals_router
+from .api.bible import router as bible_router
+from .api.documents import router as documents_router
+from .api.generate import router as generate_router
+from .api.projects import router as projects_router
+from .api.script import router as script_router
+from .api.settings import router as settings_router
 from .config import CORS_ORIGINS
 from .database import init_db
 from .services.llm_service import LLMNotConfiguredError
-from .api.projects import router as projects_router
-from .api.documents import router as documents_router
-from .api.bible import router as bible_router
-from .api.script import router as script_router
-from .api.approvals import router as approvals_router
-from .api.generate import router as generate_router
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
@@ -48,9 +49,19 @@ def index() -> HTMLResponse:
     return HTMLResponse(html)
 
 
-app.include_router(projects_router)
-app.include_router(documents_router)
-app.include_router(bible_router)
-app.include_router(script_router)
-app.include_router(approvals_router)
-app.include_router(generate_router)
+# 모든 비즈니스 API는 /api prefix로 통일 등록한다.
+# frontend/lib/api.ts 와 AGENTS.md §7(백엔드 API)과 반드시 일치시켜야 한다.
+# (doc/memory.md G-001 — prefix 없이 등록하면 프론트엔드 404 발생)
+API_PREFIX = "/api"
+
+app.include_router(projects_router, prefix=API_PREFIX)
+app.include_router(documents_router, prefix=API_PREFIX)
+app.include_router(bible_router, prefix=API_PREFIX)
+app.include_router(script_router, prefix=API_PREFIX)
+app.include_router(approvals_router, prefix=API_PREFIX)
+app.include_router(generate_router, prefix=API_PREFIX)
+
+# LLM 설정 — 프론트엔드(Next.js /settings 페이지)는 /api/settings/llm 호출.
+app.include_router(settings_router, prefix=API_PREFIX)
+# Web UI(backend/web/index.html) 호환 — /api prefix 없음 (index.html의 fetch("/settings/llm")과 일치).
+app.include_router(settings_router)
