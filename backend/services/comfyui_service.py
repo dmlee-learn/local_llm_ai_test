@@ -79,11 +79,11 @@ class ComfyUIService:
         image_url: I2V(영상) 생성 시 사용할 입력 이미지 URL."""
         wf = self._workflow(kind)
         self._inject(wf, kind, prompt_text, negative_prompt, width, height, seed, image_url)
-        prompt_id = str(uuid.uuid4())
         resp = httpx.post(f"{self.base_url}/prompt",
                           json={"prompt": wf, "client_id": "aidramaagent"},
                           timeout=self.timeout)
         resp.raise_for_status()
+        prompt_id = resp.json().get("prompt_id", str(uuid.uuid4()))
         history = self._wait_history(prompt_id)
         files: list[str] = []
         for node_out in history.get("outputs", {}).values():
