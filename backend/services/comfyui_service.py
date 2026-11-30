@@ -1,33 +1,49 @@
-﻿"""ComfyUI API 클라이언트 (agents.md 7번: 생성 엔진도 API로만 접근)."""
+"""ComfyUI API 클라이언트 (agents.md 7번: 생성 엔진도 API로만 접근)."""
 from __future__ import annotations
 
 import os
 import time
 import uuid
+from typing import ClassVar
 
 import httpx
 
 
+def _workflows_dir() -> str:
+    return os.environ.get("COMFYUI_WORKFLOWS_DIR", "").strip() or os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "workflows")
+
+
+def _load_workflow_file(name: str) -> dict:
+    import json
+    from pathlib import Path
+    p = Path(_workflows_dir()) / f"{name}.json"
+    if p.is_file():
+        return json.loads(p.read_text(encoding="utf-8"))
+    raise FileNotFoundError(f"워크플로 파일 {p} 이(가) 없습니다.")
+
+
 class ComfyUIService:
-    """ComfyUI /prompt 제출 + /history 폴링. 워크플로 JSON은 env에서 지정."""
+    """ComfyUI /prompt 제출 + /history 폴링. 워크플로: env > workflows/{kind}.json."""
 
     def __init__(self, base_url: str | None = None, timeout: float = 60.0):
         self.base_url = (base_url or os.getenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188")).rstrip("/")
         self.timeout = timeout
 
+    # kind → 워크플로 파일명 (env가 없으면 workflows/{name}.json 로드)
+    _WORKFLOW_FILE: ClassVar[dict[str, str]] = {"image": "image", "video": "wan_i2v"}
+
     def _workflow(self, kind: str) -> dict:
         import json
         env_key = f"COMFYUI_WORKFLOW_{kind.upper()}"
         raw = os.getenv(env_key)
-        if not raw:
-            raise RuntimeError(f"{env_key} 환경변수(워크플로 JSON)가 설정되어 있지 않습니다.")
-        return json.loads(raw)
+        if raw:
+            return json.loads(raw)
+        name = self._WORKFLOW_FILE.get(kind, kind)
+        return _load_workflow_file(name)
 
-    def generate(self, kind: str, prompt_text: str, negative_prompt: str = "",
-                 width: int = 1024, height: int = 576, seed: int | None = None) -> dict:
-        """워크플로에 프롬프트를 주입해 이미지/영상 생성. 결과 파일 경로 목록 반환."""
-        wf = self._workflow(kind)
-        # 워크플로 내 텍스트 노드(클래스명 TextMultiline 등)에 프롬프트 삽입
+    def _inject(self, wf: dict, kind: str, prompt_text: str, negative_prompt: str,
+                width: int, height: int, seed: int | None, image_url: str | None = None) -> None:
         for node in wf.values():
             cls = node.get("class_type", "")
             if "Text" in cls or "Prompt" in cls:
@@ -40,7 +56,6 @@ class ComfyUIService:
                             params[key] = prompt_text
             if "Negative" in cls and negative_prompt:
                 node.setdefault("inputs", {})["text"] = negative_prompt
-        # 해상도/시드 주입 (있을 때만)
         for node in wf.values():
             params = node.get("inputs", {})
             if width and "width" in params:
@@ -51,6 +66,19 @@ class ComfyUIService:
                 for k in ("seed", "noise_seed"):
                     if k in params:
                         params[k] = seed
+        # I2V: 입력 이미지 URL을 LoadImage 노드에 주입
+        if image_url:
+            for node in wf.values():
+                if "LoadImage" in node.get("class_type", ""):
+                    node.setdefault("inputs", {})["image"] = image_url
+
+    def generate(self, kind: str, prompt_text: str, negative_prompt: str = "",
+                 width: int = 1024, height: int = 576, seed: int | None = None,
+                 image_url: str | None = None) -> dict:
+        """워크플로에 프롬프트(·입력 이미지)를 주입해 이미지/영상 생성. 결과 파일 경로 목록 반환.
+        image_url: I2V(영상) 생성 시 사용할 입력 이미지 URL."""
+        wf = self._workflow(kind)
+        self._inject(wf, kind, prompt_text, negative_prompt, width, height, seed, image_url)
         prompt_id = str(uuid.uuid4())
         resp = httpx.post(f"{self.base_url}/prompt",
                           json={"prompt": wf, "client_id": "aidramaagent"},
@@ -59,7 +87,7 @@ class ComfyUIService:
         history = self._wait_history(prompt_id)
         files: list[str] = []
         for node_out in history.get("outputs", {}).values():
-            for item in node_out.get("images", []) + node_out.get("gifs", []):
+            for item in node_out.get("images", []) + node_out.get("gifs", []) + node_out.get("videos", []):
                 files.append(self._file_url(item["subfolder"], item["type"], item["filename"]))
         return {"prompt_id": prompt_id, "files": files}
 

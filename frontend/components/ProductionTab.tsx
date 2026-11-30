@@ -72,6 +72,8 @@ export default function ProductionTab({ projectId }: { projectId: number }) {
   const [assets, setAssets] = useState<AssetOut[]>([]);
   const [continuity, setContinuity] = useState<ContinuityResult | null>(null);
   const [continuityBusy, setContinuityBusy] = useState(false);
+  const [seed, setSeed] = useState("");
+  const [refImageId, setRefImageId] = useState<number | "">("");
   const pollRef = useRef<number | null>(null);
   const contPollRef = useRef<number | null>(null);
 
@@ -195,7 +197,14 @@ export default function ProductionTab({ projectId }: { projectId: number }) {
     setError(null);
     setJob(null);
     try {
-      const g = await api.generate(projectId, { shot_id: selectedShot, kind });
+      const payload: { shot_id: number; kind: string; seed?: number; reference_image_id?: number } = {
+        shot_id: selectedShot,
+        kind,
+      };
+      const s = parseInt(seed, 10);
+      if (!Number.isNaN(s)) payload.seed = s;
+      if (kind === "video" && refImageId !== "") payload.reference_image_id = refImageId;
+      const g = await api.generate(projectId, payload);
       setJob({ job_id: g.job_id, kind, status: g.status, result: null, error: g.error, created_at: null, assets: [] });
       startPolling(g.job_id);
     } catch (e) {
@@ -276,12 +285,37 @@ export default function ProductionTab({ projectId }: { projectId: number }) {
                           placeholder="영상 프롬프트를 입력하거나 LLM으로 생성하세요."
                         />
                       </div>
+                      <div className="flex flex-wrap items-end gap-3 rounded border border-line bg-wash/40 p-3">
+                        <label className="block">
+                          <span className="mb-1 block text-xs font-medium text-muted">시드 (선택, 재생성 시 일관성)</span>
+                          <input
+                            className="w-32 rounded border border-line bg-white px-2 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
+                            value={seed}
+                            onChange={(e) => setSeed(e.target.value)}
+                            placeholder="123456"
+                            inputMode="numeric"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="mb-1 block text-xs font-medium text-muted">I2V 참조 이미지 (영상 생성용)</span>
+                          <select
+                            className="rounded border border-line bg-white px-2 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
+                            value={refImageId}
+                            onChange={(e) => setRefImageId(e.target.value === "" ? "" : Number(e.target.value))}
+                          >
+                            <option value="">자동 (최신 이미지)</option>
+                            {assets.filter((a) => a.kind === "image").map((a) => (
+                              <option key={a.id} value={a.id}>이미지 #{a.id}</option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
                       <div className="flex flex-wrap gap-2">
                         <Button onClick={() => void generate("image")} disabled={busy !== null || !prompts.image.trim()}>
                           {busy === "gen-image" ? "이미지 생성 중…" : "이미지 생성"}
                         </Button>
                         <Button variant="outline" onClick={() => void generate("video")} disabled={busy !== null || !prompts.video.trim()}>
-                          {busy === "gen-video" ? "영상 생성 중…" : "영상 생성"}
+                          {busy === "gen-video" ? "영상 생성 중…" : "영상 생성 (I2V)"}
                         </Button>
                       </div>
                     </div>

@@ -1,0 +1,5 @@
+{
+  "1": {"class_type": "LoadImage", "inputs": {"image": "ref.png"}},
+  "2": {"class_type": "CLIPTextEncode", "inputs": {"text": "camera slowly zooms in, subtle character movement"}},
+  "3": {"class_type": "WanI2V", "inputs": {"image": ["1", 0], "prompt": ["2", 0], "negative_prompt": "no text, no watermark", "width": 1024, "height": 576, "seed": 123456, "frames": 81, "steps": 30, "cfg": 5.0}}
+}

@@ -118,6 +118,8 @@ class GenerateRequest(BaseModel):
     kind: str                           # image / video
     width: int = 1024
     height: int = 576
+    seed: int | None = None             # 재생성 시 동일 시드 재사용 (일관성)
+    reference_image_id: int | None = None  # I2V: 영상 생성용 입력 이미지 asset id
 
 
 class GenerateOut(BaseModel):

@@ -146,6 +146,14 @@
 **다음 단계 (남은 MVP 갭)**:
 - (없음 — Phase 1·2 핵심 기능 완료)
 
+**완료 — 2026-11-29 I2V(승인 이미지 기반 영상 생성) + 워크플로 파일 관리**:
+- `comfyui_service.py` — `generate()`에 `seed`·`image_url` 파라미터 추가. I2V 시 `LoadImage` 노드에 입력 이미지 URL 주입. 워크플로 로딩: `env(COMFYUI_WORKFLOW_{KIND})` > `workflows/{name}.json` (`_WORKFLOW_FILE`: image→image, video→wan_i2v). `_load_workflow_file` 신규 (env 없으면 파일 로드)
+- `backend/workflows/` (신규) — `image.json`(Flux t2i), `wan_i2v.json`(Wan I2V), `flux_background.json`, `character_master.json` 예제 워크플로 (설계서 §6)
+- `api/generate.py` — `GenerateRequest`에 `seed`(재생성 일관성)·`reference_image_id`(I2V 입력 이미지) 추가. `_stage_reference_image`: 참조 asset 바이트를 임시 디렉터리 스테이징 → ComfyUI가 `GET /i2v_input/{key}.png`로 fetch. `COMFYUI_INPUT_CALLBACK_BASE` env(기본 `http://127.0.0.1:8000`). `file://` 땜질 제거 → HTTP 서빙 엔드포인트로 교체
+- `ProductionTab.tsx` — 시드 입력 + I2V 참조 이미지 선택(자동=최신 이미지 / 특정 asset), "영상 생성 (I2V)" 버튼
+- `api.ts` — `generate`에 `seed`/`reference_image_id`
+- 검증: TestClient 실측 — I2V 201(PENDING) → FAILED(ComfyUI 미연결 [WinError 10061], 예상 동작) / 잘못된 참조 400 / `_load_workflow_file('image'/'wan_i2v')` 노드 확인 / RUF012(ClassVar) 해결 / ruff·pytest·tsc·build 전부 통과
+
 **완료 — 2026-11-29 연속성 검수 (Phase 2)**:
 - `backend/schemas/continuity_schemas.py` (신규) — `ContinuityIssue`(category/severity/character/description/suggestion, 무효 값 기본값 강제)·`ContinuityResult` (LLM 출력 스키마 검증)
 - `backend/agents/continuity_agent.py` (신규) — 컷의 image/video 프롬프트를 저장된 캐릭터 바이블(visual_identity·appearance)·세계관(조명·색상·공간)과 대조, 불일치+수정 제안. LLM 판단만 (원칙 §2-3 준수)

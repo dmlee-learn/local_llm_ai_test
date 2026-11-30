@@ -229,7 +229,10 @@ export const api = {
     request<{ image_prompt: string | null; video_prompt: string | null }>(
       `/api/projects/${projectId}/generate/prompts/${shotId}`,
     ),
-  generate: (projectId: number, payload: { shot_id: number; kind: string; width?: number; height?: number }) =>
+  generate: (
+    projectId: number,
+    payload: { shot_id: number; kind: string; width?: number; height?: number; seed?: number; reference_image_id?: number },
+  ) =>
     request<GenerateResult>(`/api/projects/${projectId}/generate`, json("POST", payload)),
   getJob: (projectId: number, jobId: number) =>
     request<JobOut>(`/api/projects/${projectId}/generate/jobs/${jobId}`),
