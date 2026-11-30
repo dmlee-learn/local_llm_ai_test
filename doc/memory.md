@@ -153,6 +153,7 @@
 - `ProductionTab.tsx` — 시드 입력 + I2V 참조 이미지 선택(자동=최신 이미지 / 특정 asset), "영상 생성 (I2V)" 버튼
 - `api.ts` — `generate`에 `seed`/`reference_image_id`
 - 검증: TestClient 실측 — I2V 201(PENDING) → FAILED(ComfyUI 미연결 [WinError 10061], 예상 동작) / 잘못된 참조 400 / `_load_workflow_file('image'/'wan_i2v')` 노드 확인 / RUF012(ClassVar) 해결 / ruff·pytest·tsc·build 전부 통과
+- **실측 (2026-11-30, Mock ComfyUI)**: `backend/mock_comfyui.py` 신규 — ComfyUI API 호환 Mock (`POST /prompt`→`prompt_id` 응답, `GET /history/{id}`→outputs, `GET /view`→PNG/MP4 서빙). ComfyUI API 스펙 수정: `prompt_id`를 **클라이언트 UUID가 아닌 `/prompt` 응답에서 수신** (`comfyui_service.generate`). 실측 결과: T2I(job=7, SUCCEEDED, asset=2) → I2V(job=8, SUCCEEDED, seed=42, reference_image_id=asset2, asset=3 video) → `GET /api/assets/{2,3}` 200 서빙 확인. 3개 서버(mock:8188, backend:8000, frontend:3000) 동시 실행·정리 완료
 
 **완료 — 2026-11-29 연속성 검수 (Phase 2)**:
 - `backend/schemas/continuity_schemas.py` (신규) — `ContinuityIssue`(category/severity/character/description/suggestion, 무효 값 기본값 강제)·`ContinuityResult` (LLM 출력 스키마 검증)
