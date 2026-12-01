@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from ..config import STORAGE_ROOT
 from ..database import get_db
 from ..models.db_models import Project, SourceDocument
-from ..schemas.api_schemas import DocumentCreate, DocumentOut
+from ..schemas.api_schemas import DocumentContentOut, DocumentCreate, DocumentOut
 from ..services.document_service import extract_text
 
 router = APIRouter(prefix="/projects/{project_id}/documents", tags=["documents"])
@@ -62,3 +62,17 @@ def upload_document(project_id: int, file: UploadFile = File(...),
 def list_documents(project_id: int, db: Session = Depends(get_db)) -> list[SourceDocument]:
     _check_project(db, project_id)
     return db.query(SourceDocument).filter_by(project_id=project_id).all()
+
+
+@router.get("/{document_id}", response_model=DocumentContentOut)
+def get_document(project_id: int, document_id: int,
+                 db: Session = Depends(get_db)) -> DocumentContentOut:
+    _check_project(db, project_id)
+    doc = db.get(SourceDocument, document_id)
+    if not doc or doc.project_id != project_id:
+        raise HTTPException(404, "문서를 찾을 수 없습니다.")
+    return DocumentContentOut(
+        id=doc.id, project_id=doc.project_id, filename=doc.filename,
+        char_count=doc.char_count or 0, created_at=doc.created_at,
+        content_text=doc.content_text,
+    )
