@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models.db_models import ApprovalRecord, Character, Project, WorldSetting
-from ..schemas.api_schemas import ApprovalCreate, ApprovalOut
+from ..schemas.api_schemas import ApprovalCreate, ApprovalOut, ApproveAllOut
 
 router = APIRouter(prefix="/projects/{project_id}/approvals", tags=["approvals"])
 
@@ -51,3 +51,32 @@ def list_approvals(project_id: int, db: Session = Depends(get_db)) -> list:
         raise HTTPException(404, "프로젝트를 찾을 수 없습니다.")
     return (db.query(ApprovalRecord).filter_by(project_id=project_id)
             .order_by(ApprovalRecord.id.desc()).all())
+
+
+@router.post("/approve-all", response_model=ApproveAllOut, status_code=200)
+def approve_all(project_id: int, db: Session = Depends(get_db)) -> ApproveAllOut:
+    """프로젝트의 모든 DRAFT/REVIEW 상태 바이블을 일괄 승인한다."""
+    if not db.get(Project, project_id):
+        raise HTTPException(404, "프로젝트를 찾을 수 없습니다.")
+    targets: list[tuple[str, WorldSetting | Character]] = []
+    for w in db.query(WorldSetting).filter(
+        WorldSetting.project_id == project_id,
+        WorldSetting.status.in_(["DRAFT", "REVIEW"]),
+    ).all():
+        targets.append(("world_setting", w))
+    for c in db.query(Character).filter(
+        Character.project_id == project_id,
+        Character.status.in_(["DRAFT", "REVIEW"]),
+    ).all():
+        targets.append(("character", c))
+
+    entities: list[dict] = []
+    for entity_type, obj in targets:
+        obj.status = "APPROVED"
+        db.add(ApprovalRecord(project_id=project_id, entity_type=entity_type,
+                              entity_id=obj.id, version=obj.version,
+                              decision="APPROVED", comment="일괄 승인"))
+        entities.append({"entity_type": entity_type, "entity_id": obj.id,
+                         "version": obj.version, "name": getattr(obj, "name", None)})
+    db.commit()
+    return ApproveAllOut(approved=len(entities), entities=entities)
