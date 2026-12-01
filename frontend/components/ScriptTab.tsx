@@ -41,11 +41,16 @@ function EpisodeCard({ ep }: { ep: EpisodeOut }) {
   );
 }
 
-export default function ScriptTab({ projectId }: { projectId: number }) {
-  const [synopsis, setSynopsis] = useState("");
+export default function ScriptTab({
+  projectId,
+  initialSynopsis,
+}: {
+  projectId: number;
+  initialSynopsis?: string;
+}) {
+  const [synopsis, setSynopsis] = useState(initialSynopsis ?? "");
   const [episodes, setEpisodes] = useState<EpisodeOut[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -59,6 +64,10 @@ export default function ScriptTab({ projectId }: { projectId: number }) {
 
   useEffect(() => { void load(); }, [load]);
 
+  useEffect(() => {
+    if (initialSynopsis) setSynopsis(initialSynopsis);
+  }, [initialSynopsis]);
+
   async function breakdown() {
     if (!synopsis.trim() || busy) return;
     setBusy(true);
@@ -66,24 +75,12 @@ export default function ScriptTab({ projectId }: { projectId: number }) {
     try {
       const data = await api.breakdownScript(projectId, synopsis.trim());
       setEpisodes(data);
+      const saved = await api.saveScript(projectId, synopsis.trim(), data as unknown as Record<string, unknown>[]);
+      setEpisodes(saved);
     } catch (e) {
       setError(e instanceof Error ? e.message : "시나리오 분해에 실패했습니다.");
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function save() {
-    if (!synopsis.trim() || saving) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const saved = await api.saveScript(projectId, synopsis.trim());
-      setEpisodes(saved);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "시나리오 저장에 실패했습니다.");
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -101,10 +98,7 @@ export default function ScriptTab({ projectId }: { projectId: number }) {
         </Field>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Button onClick={() => void breakdown()} disabled={busy || !synopsis.trim()}>
-            {busy ? "분해 중… (수 분 소요)" : "분해 실행"}
-          </Button>
-          <Button variant="ghost" onClick={() => void save()} disabled={saving || busy || !synopsis.trim()}>
-            {saving ? "저장 중…" : "분해 후 저장"}
+            {busy ? "분해 중… (수 분 소요)" : "분해 후 전축"}
           </Button>
         </div>
       </Card>

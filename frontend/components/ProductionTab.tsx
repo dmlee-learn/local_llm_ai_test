@@ -7,7 +7,7 @@ import {
 } from "@/components/ui";
 
 interface FlatShot {
-  shot: { id: number; number: number; camera: string | null; action: string | null; character_codes: string[] };
+  shot: { id: number; number: number; camera: Record<string, string> | null; action: string | null; character_codes: string[] };
   sceneTitle: string;
   epNumber: number;
 }
@@ -243,7 +243,7 @@ export default function ProductionTab({ projectId }: { projectId: number }) {
                   >
                     <span className="font-medium">EP{epNumber} · S{shot.number}</span>
                     <span className="block truncate text-xs text-muted">{sceneTitle}</span>
-                    {shot.camera && <span className="block truncate text-xs text-muted">카메라: {shot.camera}</span>}
+                    {shot.camera && <span className="block truncate text-xs text-muted">카메라: {JSON.stringify(shot.camera)}</span>}
                   </button>
                 </li>
               ))}
