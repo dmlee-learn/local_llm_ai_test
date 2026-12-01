@@ -14,7 +14,7 @@ class LLMNotConfiguredError(RuntimeError):
 
 
 class LLMService:
-    def __init__(self, api_base=None, api_key=None, model=None, timeout=120.0):
+    def __init__(self, api_base=None, api_key=None, model=None, timeout=300.0):
         cfg = config.get_llm_config()  # env > backend/config.json (Web UI) > 기본값 — 재시작 없이 반영
         self.api_base = (api_base or cfg["api_base"]).rstrip("/")
         self.api_key = api_key if api_key is not None else cfg["api_key"]
