@@ -110,8 +110,62 @@ def update_llm_config(patch: dict) -> dict:
     return get_llm_config()
 
 
-# ---------------------------------------------------------------- ComfyUI (Phase 2 — Phase 1에서는 stub)
-COMFYUI_BASE_URL = os.environ.get("COMFYUI_BASE_URL", "").strip()
+# ---------------------------------------------------------------- ComfyUI
+DEFAULT_COMFYUI_BASE_URL = "http://127.0.0.1:8188"
+
+
+def _resolve_comfyui(key: str, env_name: str, default: str) -> tuple[str, str]:
+    file_cfg = _load_file_settings().get("comfyui")
+    if not isinstance(file_cfg, dict):
+        file_cfg = {}
+    file_val = str(file_cfg.get(key) or "").strip()
+    if file_val:
+        return file_val, "file"
+    env_val = _env(env_name)
+    if env_val:
+        return env_val, "env"
+    return default, "default"
+
+
+def get_comfyui_config() -> dict:
+    """유효한 ComfyUI 설정. 매 호출마다 파일 재읽기로 UI 변경 즉시 반영."""
+    return {key: _resolve_comfyui(key, f"COMFYUI_{key.upper()}", default)[0] for key, default in (
+        ("base_url", DEFAULT_COMFYUI_BASE_URL),
+    )}
+
+
+def get_comfyui_config_sources() -> dict:
+    return {key: _resolve_comfyui(key, f"COMFYUI_{key.upper()}", default)[1] for key, default in (
+        ("base_url", DEFAULT_COMFYUI_BASE_URL),
+    )}
+
+
+def update_comfyui_config(patch: dict) -> dict:
+    data = _load_file_settings()
+    comfy_cfg = data.get("comfyui")
+    if not isinstance(comfy_cfg, dict):
+        comfy_cfg = {}
+    for key in ("base_url",):
+        if key in patch:
+            value = str(patch[key] or "").strip()
+            if value:
+                comfy_cfg[key] = value
+            else:
+                comfy_cfg.pop(key, None)
+    data["comfyui"] = comfy_cfg
+
+    fd, tmp_path = tempfile.mkstemp(dir=str(SETTINGS_FILE.parent), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, SETTINGS_FILE)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+    return get_comfyui_config()
 
 # ---------------------------------------------------------------- CORS
 CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()]
