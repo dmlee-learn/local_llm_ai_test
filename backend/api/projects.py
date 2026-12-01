@@ -1,14 +1,16 @@
-﻿"""프로젝트 CRUD."""
+﻿"""프로젝트 CRUD + 스타일 프리셋 관리."""
 from __future__ import annotations
 
 import shutil
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from ..config import STORAGE_ROOT
 from ..database import get_db
 from ..models.db_models import (
+    DEFAULT_STYLE_PRESETS,
     ApprovalRecord,
     Asset,
     Character,
@@ -20,14 +22,40 @@ from ..models.db_models import (
     Shot,
     WorldSetting,
 )
-from ..schemas.api_schemas import ProjectCreate, ProjectOut
+from ..schemas.api_schemas import (
+    ProjectCreate,
+    ProjectOut,
+    StylePresetIn,
+    StylePresetUpdate,
+    StyleSelectIn,
+)
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
+def _style_out(p: Project) -> dict:
+    presets = p.style_presets if isinstance(p.style_presets, list) else []
+    return {"selected": p.style, "presets": presets}
+
+
+def _get_project(project_id: int, db: Session) -> Project:
+    p = db.get(Project, project_id)
+    if not p:
+        raise HTTPException(404, "프로젝트를 찾을 수 없습니다.")
+    return p
+
+
+def _ensure_presets(p: Project) -> list:
+    if not isinstance(p.style_presets, list) or not p.style_presets:
+        p.style_presets = [dict(x) for x in DEFAULT_STYLE_PRESETS]
+    return p.style_presets
+
+
 @router.post("", response_model=ProjectOut, status_code=201)
 def create_project(payload: ProjectCreate, db: Session = Depends(get_db)) -> Project:
-    p = Project(title=payload.title, description=payload.description)
+    p = Project(title=payload.title, description=payload.description,
+                style_presets=[dict(x) for x in DEFAULT_STYLE_PRESETS],
+                style="live_action")
     db.add(p)
     db.commit()
     db.refresh(p)
@@ -52,6 +80,8 @@ def list_projects(db: Session = Depends(get_db)) -> list[dict]:
             "status": p.status,
             "created_at": p.created_at,
             "pending_reviews": _pending_reviews(db, p.id),
+            "style": p.style,
+            "style_presets": p.style_presets if isinstance(p.style_presets, list) else [],
         }
         for p in projects
     ]
@@ -69,7 +99,69 @@ def get_project(project_id: int, db: Session = Depends(get_db)) -> dict:
         "status": p.status,
         "created_at": p.created_at,
         "pending_reviews": _pending_reviews(db, project_id),
+        "style": p.style,
+        "style_presets": p.style_presets if isinstance(p.style_presets, list) else [],
     }
+
+
+@router.get("/{project_id}/style")
+def get_style(project_id: int, db: Session = Depends(get_db)) -> dict:
+    p = _get_project(project_id, db)
+    presets = _ensure_presets(p)
+    if p.style and p.style not in (x.get("id") for x in presets):
+        p.style = None
+    if p.style_presets != presets:
+        p.style_presets = presets
+        db.commit()
+    return _style_out(p)
+
+
+@router.patch("/{project_id}/style")
+def select_style(project_id: int, payload: StyleSelectIn, db: Session = Depends(get_db)) -> dict:
+    p = _get_project(project_id, db)
+    presets = _ensure_presets(p)
+    if payload.style is not None and payload.style not in (x.get("id") for x in presets):
+        raise HTTPException(400, "존재하지 않는 스타일입니다.")
+    p.style = payload.style
+    db.commit()
+    return _style_out(p)
+
+
+@router.post("/{project_id}/style", status_code=201)
+def add_style_preset(project_id: int, payload: StylePresetIn, db: Session = Depends(get_db)) -> dict:
+    p = _get_project(project_id, db)
+    presets = list(_ensure_presets(p))
+    presets.append({"id": payload.id, "name": payload.name, "prompt": payload.prompt})
+    p.style_presets = presets
+    flag_modified(p, "style_presets")
+    db.commit()
+    return _style_out(p)
+
+
+@router.put("/{project_id}/style/{preset_id}")
+def update_style_preset(project_id: int, preset_id: str, payload: StylePresetUpdate,
+                        db: Session = Depends(get_db)) -> dict:
+    p = _get_project(project_id, db)
+    presets = list(_ensure_presets(p))
+    for x in presets:
+        if x.get("id") == preset_id:
+            x["name"] = payload.name
+            x["prompt"] = payload.prompt
+            p.style_presets = presets
+            flag_modified(p, "style_presets")
+            db.commit()
+            return _style_out(p)
+    raise HTTPException(404, "스타일을 찾을 수 없습니다.")
+
+
+@router.delete("/{project_id}/style/{preset_id}", status_code=204)
+def delete_style_preset(project_id: int, preset_id: str, db: Session = Depends(get_db)) -> None:
+    p = _get_project(project_id, db)
+    presets = _ensure_presets(p)
+    p.style_presets = [x for x in presets if x.get("id") != preset_id]
+    if p.style == preset_id:
+        p.style = None
+    db.commit()
 
 
 @router.delete("/{project_id}", status_code=204)

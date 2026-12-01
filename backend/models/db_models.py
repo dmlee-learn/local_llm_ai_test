@@ -18,6 +18,12 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+DEFAULT_STYLE_PRESETS: list[dict] = [
+    {"id": "live_action", "name": "실사", "prompt": "Photorealistic, raw photo, shot on 35mm lens, realistic skin texture, natural lighting, cinematic live-action footage"},
+    {"id": "anime", "name": "만화", "prompt": "anime style, Japanese animation, cel shaded, vibrant colors, hand-drawn illustration, Studio Ghibli style"},
+]
+
+
 class Project(Base):
     __tablename__ = "projects"
 
@@ -25,6 +31,8 @@ class Project(Base):
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, default=None)
     status: Mapped[str] = mapped_column(String(32), default="DRAFT")  # DRAFT/IN_PROGRESS/DONE
+    style: Mapped[str | None] = mapped_column(String(64), default=None)  # 선택된 스타일 프리셋 id
+    style_presets: Mapped[list] = mapped_column(JSON, default=list)  # [{id, name, prompt}]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     documents: Mapped[list[SourceDocument]] = relationship(back_populates="project", cascade="all, delete-orphan")
@@ -124,6 +132,7 @@ class Asset(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), nullable=False, index=True)
     shot_id: Mapped[int | None] = mapped_column(ForeignKey("shots.id"), default=None)
+    character_code: Mapped[str | None] = mapped_column(String(32), default=None)  # CHAR_001 (캐릭터 기준 이미지)
     kind: Mapped[str] = mapped_column(String(16), nullable=False)  # image / video
     file_path: Mapped[str | None] = mapped_column(String(512), default=None)
     source_version: Mapped[dict | None] = mapped_column(JSON, default=None)

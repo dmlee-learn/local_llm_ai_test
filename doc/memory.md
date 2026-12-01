@@ -47,6 +47,43 @@
  - 이 저장소의 텍스트 파일(특히 `frontend/` 하위)은 **CRLF 줄바꿈**을 사용한다. editor 도구의 old_text 매칭은 줄바꿈 문자까지 정확히 일치해야 하므로, LF 기반 old_text로 CRLF 파일을 편집하면 실패가 발생한다. (P-008 참고)
  - **대안**: ① 임시 파일에 새 전체 내용을 LF로 작성 → ② Python으로 CRLF 변환 후 대상 파일에 기록 → ③ 임시 파일 삭제. 부분 편집이 필요한 경우에도 먼저 read_files로 현재 내용과 줄바꿈을 확인한다.
 
+### G-008 FastAPI 반환 타입 어노테이션과 실제 반환 값 일치 — 2026-12-01
+  - FastAPI는 함수 반환 타입 어노테이션(`-> X`)을 **response 모델 검증**에 사용한다. 어노테이션이 `dict`인데 실제로 `list`를 반환하면 LLM 등 외부 의존이 정상 응답해도 `ResponseValidationError`(500)가 발생한다. (P-009 참고)
+  - LLM 출력처럼 **형식이 가변**한 값을 반환할 때는 어노테이션을 실제 반환 유형(`list`/`dict`)과 정확히 일치시키고, 방어적 타입 분기(`isinstance`)를 함께 둔다.
+  - 500이 `serialize_response`/`ResponseValidationError`에서 나오면 **로직 버그가 아니라 반환 타입 불일치**를 먼저 의심한다.
+
+### G-009 ComfyUI 워크플로 — 출력 노드 필수 & 실모델 체크포인트명 확인 — 2026-12-01
+  - ComfyUI `POST /prompt`는 **출력 노드(SaveImage/PreviewImage/SaveAnimatedPNG 등)가 없으면** `prompt_no_outputs`(400)을 반환한다. KSampler만 있는 워크플로는 실패한다. (P-010 참고)
+  - 워크플로의 체크포인트/모델 파일명(`ckpt_name`/`unet_name`)은 **대상 ComfyUI의 `/object_info`로 실물 파일명을 확인**한 뒤 써야 한다. 예제 JSON의 이름이 설치 환경과 다를 수 있다.
+  - `CheckpointLoaderSimple` 출력 인덱스: MODEL=0, CLIP=1, VAE=2. `CLIPTextEncode`는 `clip` 입력 연결 필수.
+
+### G-010 스키마-ORM 필드 타입 정합 — 2026-12-01
+  - Pydantic 스키마(`api_schemas.py`)의 필드 타입은 **ORM(`db_models.py`)의 컬럼 타입과 정확히 일치**해야 한다. `Shot.camera`는 ORM에서 `JSON`→`dict`인데 스키마에서 `str`으로 적어두면 `model_validate`(from_attributes) 시 `ValidationError`가 발생한다. (P-012 참고)
+  - **Pydantic 스키마에서 ORM 개체를 참조할 때** `from ..models import X`를 직접 import하면 순환 참조가 생길 수 있다. `TYPE_CHECKING` 블록 안에서 import하고, `from __future__ import annotations`와 함께 **쿼티드 타입**(`"Episode"`) 또는 언쿼티드(`Episode`)를 사용한다. ruff는 언쿼티드 권장(UP037).
+
+### G-011 LLM 호출 타임아웃 & 느린 모델 대응 — 2026-12-01
+  - 로컬 LLM(Qwen 27B 등)은 추론에 1~3분 소요된다. `llm_service` 타임아웃이 120초면 `ReadTimeout` → 프론트엔드 `Failed to fetch`. 느린 모델 환경은 **300초**로 여유를 둔다.
+  - 프론트엔드 `api.ts`의 `request`는 `fetch` 자체를 try/catch로 감싸 **네트워크 오류(백엔드 미기동/CORS/타임아웃)를 "Failed to fetch"가 아닌 원인 포함 메시지로** 변환한다.
+
+### P-013 스토리보드 탭 — ShotOut.asset_id 추가
+- **날짜**: 2026-12-01
+- **증상**: 시나리오 장면별 스토리보드(글+이미지) UI가 없어 이미지 생성 결과를 시나리오 맥락에서 볼 수 없음.
+- **원인**: ShotOut 스키마에 asset 참조 필드가 없어 프론트엔드가 각 컷의 생성 이미지 URL을 알 수 없음.
+- **수정**:
+  - `backend/schemas/api_schemas.py`: ShotOut에 `asset_id: int | None = None` 추가
+  - `backend/api/script.py` list_scripts: Asset 테이블에서 해당 프로젝트의 image kind assets를 조회해 shot_id→asset_id 매핑 후 ShotOut에 채움
+  - `frontend/lib/api.ts`: ShotOut interface에 `asset_id: number | null` 추가
+  - `frontend/components/StoryBoardTab.tsx`: 에피소드→장면→컷 스토리보드 컴포넌트 (이미지+텍스트 카드, 미생성 플레이스홀더)
+  - `frontend/app/projects/[id]/page.tsx`: 스토리보드 탭 추가 (시나리오·콘티와 이미지·영상 제작 사이)
+  - `frontend/components/ProductionTab.tsx`: FlatShot.camera 타입 string|null→Record<string,string>|null 정합 (TypeScript 에러 수정)
+- **검증**: check.ps1 3단계 통과 (ruff/pytest/eslint), tsc --noEmit 통과, Playwright 스크린샷으로 UI 렌더링 확인
+
+### G-008 SQLAlchemy JSON 컬럼 변경 추적 — 2026-12-01
+- SQLAlchemy의 `JSON` 컬럼은 **in-place 변경을 추적하지 못한다**. `dict[key] = value` 또는 `list.append()`로 수정한 뒤 `db.commit()`해도 DB에 반영되지 않는다.
+- **수정 방법**: `sqlalchemy.orm.attributes.flag_modified(obj, "col")`을 호출하거나, 새 리스트를 대입한 후 `flag_modified`를 함께 사용한다.
+- **예**: `p.style_presets` (JSON) 수정 시 → `presets = list(p.style_presets); ...; p.style_presets = presets; flag_modified(p, "style_presets"); db.commit()`
+
+
 ## 문제 기록
 
 ### P-001 프로젝트 생성 404 — 프론트엔드/백엔드 API 경로 불일치
@@ -126,6 +163,40 @@
  - **수정**: 임시 파일(`_api_new.txt`)에 새 내용을 LF로 작성한 뒤 Python으로 CRLF 변환하여 `api.ts`에 기록, 임시 파일 삭제. 재작성 성공.
  - **교훈** → G-007
 
+
+### P-009 시나리오 분해 500 — FastAPI 반환 타입 어노테이션 불일치
+- **날짜**: 2026-12-01
+- **증상**: `POST /api/projects/{id}/script/breakdown`이 LLM 정상 응답(62초) 후에도 `500 Internal Server Error` 반환. `ResponseValidationError: dict_type, loc=('response',), msg=Input should be a valid dictionary`.
+- **원인**: `breakdown` 함수 반환 타입 어노테이션 `-> dict`인데 `break_down_script`가 **list**를 반환. FastAPI `serialize_response`에서 list를 dict로 검증 실패.
+- **수정**: `backend/api/script.py` `breakdown` 반환 타입 `-> dict` → `-> list`. `backend/agents/script_agent.py` `break_down_script` 반환 타입 `list` 일치 + LLM이 list 최상위 반환 케이스 대비 `isinstance` 분기 추가.
+- **검증**: 재실행 시 `breakdown 200, 62.2s, 에피소드 1, EP1 scenes 3`. `check.ps1` 통과.
+- **교훈** → G-008
+
+### P-010 ComfyUI T2I prompt_no_outputs — 출력 노드 누락 & 체크포인트명 불일치
+- **날짜**: 2026-12-01
+- **증상**: 실 ComfyUI(8001) T2I 생성 시 `400 Bad Request` — `prompt_no_outputs`.
+- **원인**: ① `image.json`에 KSampler만 있고 **출력 노드(SaveImage) 없음**. ② 체크포인트명 `flux-dev-fp8.safetensors`인데 실물 `flux1-dev-fp8.safetensors`. ③ `CLIPTextEncode`에 `clip` 입력 연결 누락.
+- **수정**: `image.json`을 `KSampler → VAEDecode → SaveImage` 구조로 재구성, 체크포인트 실물값 교체, clip 연결.
+- **검증**: ComfyUI `/prompt` 200 + `/history`에서 PNG(1024×576, success) 확인. 백엔드 job SUCCEEDED → asset 서빙 200 (유효 PNG 서명).
+- **참고**: 실 ComfyUI의 Wan I2V 모델은 설치되어 있으나 `WanImageToVideo` 시그니처(MODEL 입력 없음) 때문에 기존 `wan_i2v.json`(`WanI2V` 클래스)는 불일치 — I2V 워크플로 별도 정비 필요.
+- **교훈** → G-009
+
+### P-011 시나리오 분해 "Failed to fetch" — LLM ReadTimeout + 네트워크 오류 메시지
+- **날짜**: 2026-12-01
+- **증상**: 시나리오 콘티에서 분해 실행 시 브라우저에 `Failed to fetch`만 표시. 백엔드 로그 `httpx.ReadTimeout: timed out`.
+- **원인**: ① `llm_service` 기본 타임아웃 120초가 로컬 Qwen 27B 추론(1~3분)에 부족. ② `api.ts`가 fetch 실패를 `Failed to fetch`로 노출.
+- **수정**: `llm_service.py` 기본 타임아웃 120 → 300초. `api.ts` `request`에서 fetch를 try/catch로 감싸 네트워크 오류 시 원인 포함 메시지로 변환.
+- **검증**: 재실행 시 breakdown 200(62s). `LLMService()` timeout=300.0 확인.
+- **교훈** → G-010
+
+### P-012 시나리오 저장 500 — ScriptOut.from_episode 누락 + ShotOut.camera 타입 불일치
+- **날짜**: 2026-12-01
+- **증상**: 시나리오 분해 후 저장(`POST /api/projects/{id}/script/save`) 시 `500`. ① `AttributeError: from_episode` — `ScriptOut`에 `from_episode` classmethod 없음. ② `ValidationError: camera Input should be a valid string` — `ShotOut.camera`가 `str`인데 ORM은 `JSON`/`dict`.
+- **원인**: ① `ScriptOut.from_episode` 미정의 (script.py가 호출). ② 스키마-ORM 필드 타입 불일치.
+- **수정**: ① `ScriptOut.from_episode(cls, ep: Episode)` 추가 (`TYPE_CHECKING` import). ② `ShotOut.camera` → `dict | None`. ③ `api.ts` `ShotOut.camera` → `Record<string,string> | null`. ④ `ProductionTab` camera 렌더링 `JSON.stringify`. ⑤ `ScriptTab` `breakdown()`이 분해 후 `saveScript` 호출로 즉시 DB 저장, 중복 `save` 버튼 제거.
+- **검증**: `check.ps1` 통과. `POST /script/save` 201, `GET /script` 저장 확인.
+- **교훈** → G-010, G-011
+
 ## 완료된 작업 — 2026-11-29 프론트엔드 검수·승인 UI + API 클라이언트 정합성
 
 **완료**:
@@ -181,6 +252,31 @@
 - `api.ts`: `makeShotPrompts`/`generate`/`getJob`/`assets`/`assetUrl` + `JobOut`/`AssetOut`/`GenerateResult` 타입
 - `page.tsx`: "이미지·영상 제작" 탭 추가 (시나리오·콘티 → 검수·승인 사이)
 - 검증: TestClient 실측 — generate 201(PENDING) → 2초 후 job FAILED(COMFYUI_WORKFLOW_IMAGE 미설정, ComfyUI 미연결 환경 정상 동작) / assets 200 [] / job·asset 404 / prompts 없는 shot에 generate 400
+
+**수정 — 2026-12-01 shots.camera 문자열 레거시 데이터 → 500 (P-014 테스트 중 발견)**:
+- 증상: `GET /projects/{id}/script`에서 일부 프로젝트(17, 15, 14, 13, 12, 11, 10) 500 — `pydantic ValidationError: scenes.0.shots.0.camera: Input should be a valid dictionary, input_value='wide', input_type=str`
+- 원인: LLM 분해 결과 중 `camera`가 dict(`{shot_size, angle, movement}`)가 아닌 **"wide" 같은 문자열**로 저장된 레거시 데이터. 모델은 `Mapped[dict | None]`(JSON 컬럼)이라 str도 저장 가능하고, 조회 시 `ShotOut.camera: dict | None` 검증에서 실패
+- 수정:
+  1. DB 일괄 마이그레이션: str camera → `{"shot_size": "<value>"}` (shots 11건)
+  2. `backend/api/script.py` save 경로: LLM이 다시 str을 돌려줄 수 있어 `isinstance(cam, str)` → `{"shot_size": cam}`으로 정규화 (방어)
+- 교훈: LLM 산출물을 DB에 저장할 때 **모델 컬럼 타입(dict)과 LLM 출력 타입(str/dict 혼용)이 다를 수 있다** — 저장 경계에서 정규화하는 게 조회 경로 500을 예방한다
+
+**P-014 (2026-12-01) — 스토리보드 탭 + 일괄 생성(모두 뽑기)**:
+- `backend/api/generate.py`: `POST /projects/{id}/generate/batch` — 선택 shot id 목록 일괄 처리. `_ensure_prompts` 헬퍼: shot에 image/video prompt가 없으면 캐릭터 바이블·세계관 조회 후 LLM으로 자동 생성 → ComfyUI job 등록. 응답: `BatchGenerateOut` (shot_id별 job_id/error).
+- `backend/schemas/api_schemas.py`: `BatchGenerateRequest` (shot_ids), `BatchShotResult` (shot_id, job_id, error), `BatchGenerateOut` (results) 추가
+- `frontend/lib/api.ts`: `batchGenerate(projectId, shotIds)` + `BatchShotResult`/`BatchGenerateOut` 타입 추가
+- `frontend/components/StoryBoardTab.tsx` 신규 — 에피소드→장면→컷 트리 구조로 스토리보드 표시 (카메라 배지/액션/캐릭터 코드/이미지 썸네일). "모두 뽑기" 버튼: 전체 shot에 `batchGenerate` 호출 → `Map<shotId, {job_id, status, error}>` 추적 → 4초 폴링(job 상태) → SUCCEEDED/FAILED 배지 + 진행률 (done/total) → 완료 시 리로드
+- `page.tsx`: "스토리보드" 탭 추가 (시나리오·콘티 → 이미지·영상 제작 사이)
+- 검증: `tsc --noEmit` 통과, `scripts/check.ps1` 3단계 전부 통과 (ruff clean / pytest 3 passed / next lint warning 3건 — 기존 layout·ProductionTab·StoryBoardTab img 관련, error 0)
+- **교훈**: PowerShell에서 TSX(jsx/제너릭/따옴표 혼용) 파일 생성 시 heredoc 이스케이프가 깨져 `node -e` 인라인 또는 `.tmp/*.js` 스크립트로 파일 작성하는 방식이 안전
+
+### P-015 테스트가 프로덕션 DB 오염 — conftest.py의 clean_db fixture가 실제 DB 참조
+- **날짜**: 2026-12-02
+- **증상**: `test/api/` 통합 테스트 실행 후 프로덕션 DB(`storage/app.db`)의 `projects` 테이블이 비어있음. `storage/projects/`에 고립 파일 디렉터리(11, 15, 17)만 남아있고 DB 메타데이터는 없음.
+- **원인**: `test/api/conftest.py`의 `clean_db` fixture가 `backend/database.py`의 `engine`(실제 `storage/app.db`)을 직접 참조하고 `DELETE`로 테이블을 비웠음. `check.ps1`에서 `backend/tests`와 `test/api`를 같은 pytest 프로세스에서 실행하면, `backend/tests`에서 만든 데이터가 `test/api`의 `clean_db`에 의해 삭제됨.
+- **수정**: `conftest.py`를 `sys.path` 설정만 하는 최소한의 파일로 축소. DB 격리는 `test_batch_api.py`의 `client` fixture가 전적으로 책임지도록 변경 (임시 SQLite + `app.dependency_overrides`).
+- **검증**: `check.ps1` 통과 (8 passed). 프로덕션 DB는 더 이상 오염되지 않음.
+- **교훈**: `conftest.py`의 `autouse` fixture가 프로덕션 리소스를 참조하면 안 됨. DB 격리는 테스트 파일의 fixture에서 임시 DB를 만들어 `app.dependency_overrides`로 주입하는 방식으로만 한다.
 
 **참고**:
 - 백엔드 `BibleOut`은 `entity_type`(character|world_setting) / `content`(dict) 구조.

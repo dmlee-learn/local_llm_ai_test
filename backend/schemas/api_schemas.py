@@ -5,9 +5,12 @@ story_schemas.py(LLM 출력 검증용)와 분리 — API 경계는 ORM 모델 �
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
+
+if TYPE_CHECKING:
+    from ..models.db_models import Episode
 
 
 # ---------------------------------------------------------------- projects
@@ -25,6 +28,24 @@ class ProjectOut(BaseModel):
     status: str
     created_at: datetime
     pending_reviews: int = 0
+    style: str | None = None
+    style_presets: list[dict] = []
+
+
+# ---------------------------------------------------------------- style presets
+class StylePresetIn(BaseModel):
+    id: str
+    name: str
+    prompt: str
+
+
+class StylePresetUpdate(BaseModel):
+    name: str
+    prompt: str
+
+
+class StyleSelectIn(BaseModel):
+    style: str | None
 
 
 # ---------------------------------------------------------------- documents
@@ -40,6 +61,10 @@ class DocumentOut(BaseModel):
     filename: str | None = None
     char_count: int
     created_at: datetime
+
+
+class DocumentContentOut(DocumentOut):
+    content_text: str | None = None
 
 
 # ---------------------------------------------------------------- bible
@@ -83,9 +108,18 @@ class ShotOut(BaseModel):
 
     id: int
     number: int
-    camera: str | None = None
+    camera: dict | None = None
     action: str | None = None
     character_codes: list[str] = []
+    asset_id: int | None = None
+
+    @field_validator("camera", mode="before")
+    @classmethod
+    def _normalize_camera(cls, v):
+        if isinstance(v, str):
+            v = v.strip()
+            return {"shot_size": v} if v else None
+        return v
 
 
 class SceneOut(BaseModel):
@@ -111,8 +145,25 @@ class ScriptOut(BaseModel):
     summary: str | None = None
     scenes: list[SceneOut] = []
 
+    @classmethod
+    def from_episode(cls, ep: Episode) -> ScriptOut:
+        return cls.model_validate(ep)
+
 
 # ---------------------------------------------------------------- generate
+class BatchGenerateRequest(BaseModel):
+    shot_ids: list[int]
+
+class BatchShotResult(BaseModel):
+    shot_id: int
+    prompt_generated: bool
+    job_id: int | None = None
+    error: str | None = None
+
+class BatchGenerateOut(BaseModel):
+    results: list[BatchShotResult]
+    total: int
+
 class GenerateRequest(BaseModel):
     shot_id: int
     kind: str                           # image / video
@@ -129,6 +180,17 @@ class GenerateOut(BaseModel):
     error: str | None = None
 
 
+class CharacterImageRequest(BaseModel):
+    width: int = 1024
+    height: int = 1024
+    seed: int | None = None
+
+
+class CharacterImageOut(BaseModel):
+    job_id: int
+    character_code: str
+
+
 # ---------------------------------------------------------------- approvals
 class ApprovalCreate(BaseModel):
     entity_type: str                    # world_setting/character/scene/shot/prompt/asset
@@ -136,6 +198,11 @@ class ApprovalCreate(BaseModel):
     version: int | None = None
     decision: str                       # APPROVED / REJECTED / REVISION
     comment: str | None = None
+
+
+class ApproveAllOut(BaseModel):
+    approved: int
+    entities: list[dict]
 
 
 class ApprovalOut(BaseModel):

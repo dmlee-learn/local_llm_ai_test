@@ -12,19 +12,30 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from ..agents.prompt_agent import make_prompts
-from ..config import COMFYUI_BASE_URL, STORAGE_ROOT
+from ..config import STORAGE_ROOT, get_comfyui_config
 from ..database import SessionLocal, get_db
 from ..models.db_models import (
     Asset,
     Character,
+    Episode,
     Job,
+    Project,
     Prompt,
     Scene,
     Shot,
     WorldSetting,
     latest_version,
+    next_version,
 )
-from ..schemas.api_schemas import GenerateOut, GenerateRequest
+from ..schemas.api_schemas import (
+    BatchGenerateOut,
+    BatchGenerateRequest,
+    BatchShotResult,
+    CharacterImageOut,
+    CharacterImageRequest,
+    GenerateOut,
+    GenerateRequest,
+)
 from ..services.asset_service import save_asset
 from ..services.comfyui_service import ComfyUIService
 from ..services.llm_service import LLMService
@@ -59,7 +70,6 @@ def make_shot_prompts(project_id: int, shot_id: int,
 
     img, vid = make_prompts(_llm(), {"camera": shot.camera, "action": shot.action,
                                      "location": scene.location}, bibles, world_summary)
-    from ..models.db_models import next_version
     for kind, text in (("image", img), ("video", vid)):
         p = Prompt(project_id=project_id, shot_id=shot.id, kind=kind,
                    version=next_version(db, Prompt, project_id), text=text)
@@ -69,9 +79,81 @@ def make_shot_prompts(project_id: int, shot_id: int,
 
 
 def _episode_project(db: Session, episode_id: int) -> int:
-    from ..models.db_models import Episode
     ep = db.get(Episode, episode_id)
     return ep.project_id if ep else -1
+
+
+def _ensure_prompts(db: Session, project_id: int, shot_id: int,
+                    llm: LLMService) -> bool:
+    """컷의 image/video 프롬프트가 없으면 LLM으로 생성. 이미 있으면 False."""
+    have_img = (db.query(Prompt).filter_by(project_id=project_id, shot_id=shot_id,
+                                            kind="image").first() is not None)
+    have_vid = (db.query(Prompt).filter_by(project_id=project_id, shot_id=shot_id,
+                                            kind="video").first() is not None)
+    if have_img and have_vid:
+        return False
+    shot = db.get(Shot, shot_id)
+    if not shot:
+        return False
+    scene = db.get(Scene, shot.scene_id)
+    bibles: list[dict] = []
+    for code in shot.character_codes or []:
+        c = latest_version(db, Character, project_id, Character.character_code == code)
+        if c:
+            bibles.append({"name": c.name,
+                          "visual_identity": (c.content.get("visual_identity") or {}).get("value", "")})
+    world = latest_version(db, WorldSetting, project_id)
+    world_summary = ((world.content.get("visual_summary") or {}).get("value", "")) if world else ""
+    img, vid = make_prompts(llm, {"camera": shot.camera, "action": shot.action,
+                                  "location": scene.location if scene else None},
+                            bibles, world_summary)
+    if not have_img:
+        db.add(Prompt(project_id=project_id, shot_id=shot_id, kind="image",
+                      version=next_version(db, Prompt, project_id), text=img))
+    if not have_vid:
+        db.add(Prompt(project_id=project_id, shot_id=shot_id, kind="video",
+                      version=next_version(db, Prompt, project_id), text=vid))
+    return True
+
+
+@router.post("/batch", response_model=BatchGenerateOut, status_code=201)
+def batch_generate(project_id: int, payload: BatchGenerateRequest,
+                   background_tasks: BackgroundTasks,
+                   db: Session = Depends(get_db)) -> BatchGenerateOut:
+    """여러 컷의 프롬프트 자동 생성 + 이미지 Job 일괄 등록."""
+    if not db.get(Project, project_id):
+        raise HTTPException(404, "프로젝트를 찾을 수 없습니다.")
+    llm = _llm()
+    results: list[BatchShotResult] = []
+    for shot_id in payload.shot_ids:
+        try:
+            if not db.get(Shot, shot_id):
+                results.append(BatchShotResult(shot_id=shot_id, prompt_generated=False,
+                                               error="컷을 찾을 수 없습니다."))
+                continue
+            scene = db.get(Scene, db.get(Shot, shot_id).scene_id)
+            ep_pid = _episode_project(db, scene.episode_id) if scene else -1
+            if ep_pid != project_id:
+                results.append(BatchShotResult(shot_id=shot_id, prompt_generated=False,
+                                               error="해당 컷은 이 프로젝트에 속하지 않습니다."))
+                continue
+            prompt_generated = _ensure_prompts(db, project_id, shot_id, llm)
+            db.commit()
+            job = Job(project_id=project_id, kind="image", status="PENDING",
+                      input_payload={"shot_id": shot_id, "width": 1024,
+                                     "height": 576, "seed": None,
+                                     "reference_image_id": None})
+            db.add(job)
+            db.commit()
+            db.refresh(job)
+            background_tasks.add_task(_run_comfyui_job, job.id)
+            results.append(BatchShotResult(shot_id=shot_id, prompt_generated=prompt_generated,
+                                           job_id=job.id))
+        except Exception as e:  # noqa: BLE001
+            db.rollback()
+            results.append(BatchShotResult(shot_id=shot_id, prompt_generated=False,
+                                           error=str(e)))
+    return BatchGenerateOut(results=results, total=len(results))
 
 
 I2V_TMP_DIR: str | None = None
@@ -138,9 +220,10 @@ def _run_comfyui_job(job_id: int) -> None:
                     "COMFYUI_INPUT_CALLBACK_BASE", "http://127.0.0.1:8000").rstrip("/")
                 image_url = f"{base}/i2v_input/{key}.png"
         try:
-            comfy = ComfyUIService(base_url=COMFYUI_BASE_URL)
+            comfy = ComfyUIService(base_url=get_comfyui_config()["base_url"])
+            prompt = _prompt_text(db, project_id, shot_id, kind) + _style_suffix(db, project_id, kind)
             result = comfy.generate(
-                kind, _prompt_text(db, project_id, shot_id, kind),
+                kind, prompt,
                 width=input_payload.get("width", 1024),
                 height=input_payload.get("height", 576),
                 seed=input_payload.get("seed"),
@@ -246,3 +329,101 @@ def _prompt_text(db: Session, project_id: int, shot_id: int, kind: str) -> str:
     if not p:
         raise HTTPException(400, f"{kind} 프롬프트가 없습니다. 먼저 /prompts를 호출하세요.")
     return p.text
+
+
+def _style_suffix(db: Session, project_id: int, kind: str) -> str:
+    """프로젝트 선택 스타일 프롬프트 — image/video 생성 프롬프트 끝에 추가해 분위기 일관성 유지."""
+    if kind != "image":
+        return ""
+    p = db.get(Project, project_id)
+    if not p or not p.style:
+        return ""
+    presets = p.style_presets if isinstance(p.style_presets, list) else []
+    for x in presets:
+        if x.get("id") == p.style:
+            return ", " + (x.get("prompt") or "").strip()
+    return ""
+
+
+# ---------------------------------------------------------------- character image
+@router.post("/characters/{character_id}/image", response_model=CharacterImageOut, status_code=201)
+def generate_character_image(
+    project_id: int, character_id: int,
+    payload: CharacterImageRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+) -> CharacterImageOut:
+    """캐릭터 기준 이미지(마스터 샷) ComfyUI 생성 — Job을 만들어 즉시 반환."""
+    char = db.get(Character, character_id)
+    if not char or char.project_id != project_id:
+        raise HTTPException(404, "캐릭터를 찾을 수 없습니다.")
+    visual_identity = (char.content.get("visual_identity") or {}).get("value", "")
+    if not visual_identity.strip():
+        raise HTTPException(400, "visual_identity가 없습니다. 먼저 바이블을 생성하세요.")
+    world = latest_version(db, WorldSetting, project_id)
+    world_summary = ((world.content.get("visual_summary") or {}).get("value", "")) if world else ""
+    prompt_text = f"character reference sheet, {visual_identity}"
+    if world_summary:
+        prompt_text += f", {world_summary}"
+    prompt_text += ", studio lighting, neutral background, full body, cinematic, high detail"
+    prompt_text += _style_suffix(db, project_id, "image")
+
+    job = Job(project_id=project_id, kind="image", status="PENDING",
+              input_payload={"character_id": char.id, "character_code": char.character_code,
+                             "width": payload.width, "height": payload.height,
+                             "seed": payload.seed})
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    background_tasks.add_task(_run_character_image_job, job.id, char.character_code,
+                              prompt_text, payload.width, payload.height, payload.seed)
+    return CharacterImageOut(job_id=job.id, character_code=char.character_code)
+
+
+def _run_character_image_job(
+    job_id: int, character_code: str, prompt_text: str,
+    width: int, height: int, seed: int | None,
+) -> None:
+    db = SessionLocal()
+    try:
+        job = db.get(Job, job_id)
+        if not job:
+            return
+        project_id = job.project_id
+        try:
+            comfy = ComfyUIService(base_url=get_comfyui_config()["base_url"])
+            result = comfy.generate("image", prompt_text, width=width, height=height, seed=seed)
+            files = result.get("files", [])
+            if files:
+                asset_path: str | None = None
+                try:
+                    data = httpx.get(files[0], timeout=120).content
+                    asset_path = save_asset(STORAGE_ROOT, project_id, "image", data=data)
+                except (httpx.HTTPError, OSError):
+                    asset_path = save_asset(STORAGE_ROOT, project_id, "image", url=files[0])
+                db.add(Asset(project_id=project_id, character_code=character_code,
+                             kind="image", file_path=asset_path, job_id=job.id,
+                             source_version={"character_code": character_code}))
+            job.status = "SUCCEEDED"
+            job.result = {"prompt_id": result.get("prompt_id"), "files": files}
+        except Exception as e:  # noqa: BLE001
+            job.status = "FAILED"
+            job.error_log = str(e)
+        db.commit()
+    finally:
+        db.close()
+
+
+@router.get("/characters/{character_code}/assets")
+def character_assets(project_id: int, character_code: str,
+                     db: Session = Depends(get_db)) -> list:
+    """캐릭터의 기준 이미지 asset 목록 (최신순)."""
+    assets = (db.query(Asset)
+              .filter(Asset.project_id == project_id,
+                      Asset.character_code == character_code,
+                      Asset.kind == "image")
+              .order_by(Asset.id.desc()).all())
+    return [{"id": a.id, "kind": a.kind, "file_path": a.file_path,
+             "job_id": a.job_id,
+             "created_at": a.created_at.isoformat() if a.created_at else None}
+            for a in assets]

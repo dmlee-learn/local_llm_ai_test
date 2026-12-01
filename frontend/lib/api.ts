@@ -1,10 +1,17 @@
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8000";
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers: { "Content-Type": "application/json", ...options?.headers },
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    });
+  } catch (e) {
+    // 네트워크 오류 (백엔드 미기동 / CORS / 타임아웃) — "Failed to fetch" 대신 원인 명시
+    const reason = e instanceof Error ? e.message : String(e);
+    throw new Error(`백엔드 서버에 연결하지 못했습니다 (${API_BASE}). 서버가 실행 중인지 확인하세요. [${reason}]`);
+  }
   if (!res.ok) {
     let detail = `${res.status} ${res.statusText}`;
     try {
@@ -24,6 +31,12 @@ function json(method: string, body?: unknown): RequestInit {
 }
 
 // ---------------------------------------------------------------- 타입
+export interface StylePreset {
+  id: string;
+  name: string;
+  prompt: string;
+}
+
 export interface Project {
   id: number;
   title: string;
@@ -32,6 +45,13 @@ export interface Project {
   created_at: string;
   /** 검토(REVIEW) 대기 중인 캐릭터·세계관 수 — 승인 대기 뱃지용 */
   pending_reviews: number;
+  style: string | null;
+  style_presets: StylePreset[];
+}
+
+export interface StyleOut {
+  selected: string | null;
+  presets: StylePreset[];
 }
 
 export interface DocumentOut {
@@ -40,6 +60,10 @@ export interface DocumentOut {
   filename: string | null;
   char_count: number;
   created_at: string;
+}
+
+export interface DocumentContentOut extends DocumentOut {
+  content_text: string | null;
 }
 
 /** 캐릭터 / 세계관 설정 통합 출력 (BibleOut) */
@@ -56,9 +80,10 @@ export interface BibleEntry {
 export interface ShotOut {
   id: number;
   number: number;
-  camera: string | null;
+  camera: Record<string, string> | null;
   action: string | null;
   character_codes: string[];
+  asset_id: number | null;
 }
 
 export interface SceneOut {
@@ -89,6 +114,18 @@ export interface ApprovalOut {
   comment: string | null;
   approved_by: string;
   created_at: string;
+}
+
+export interface BatchShotResult {
+  shot_id: number;
+  prompt_generated: boolean;
+  job_id: number | null;
+  error: string | null;
+}
+
+export interface BatchGenerateOut {
+  results: BatchShotResult[];
+  total: number;
 }
 
 export interface GenerateResult {
@@ -143,6 +180,11 @@ export interface LLMSettings {
   source: Record<string, string>;
 }
 
+export interface ComfyUISettings {
+  base_url: string;
+  source: Record<string, string>;
+}
+
 export type SettingSource = "file" | "env" | "default";
 
 /** Story Agent 분석 결과 (StorySettings) */
@@ -175,8 +217,21 @@ export const api = {
     request<Project>("/api/projects", json("POST", { title, description })),
   deleteProject: (id: number) => request<void>(`/api/projects/${id}`, { method: "DELETE" }),
 
+  // style presets
+  getStyle: (projectId: number) => request<StyleOut>(`/api/projects/${projectId}/style`),
+  selectStyle: (projectId: number, style: string | null) =>
+    request<StyleOut>(`/api/projects/${projectId}/style`, json("PATCH", { style })),
+  addStylePreset: (projectId: number, preset: StylePreset) =>
+    request<StyleOut>(`/api/projects/${projectId}/style`, json("POST", preset)),
+  updateStylePreset: (projectId: number, presetId: string, preset: { name: string; prompt: string }) =>
+    request<StyleOut>(`/api/projects/${projectId}/style/${presetId}`, json("PUT", preset)),
+  deleteStylePreset: (projectId: number, presetId: string) =>
+    request<void>(`/api/projects/${projectId}/style/${presetId}`, { method: "DELETE" }),
+
   // documents
   documents: (projectId: number) => request<DocumentOut[]>(`/api/projects/${projectId}/documents`),
+  getDocument: (projectId: number, documentId: number) =>
+    request<DocumentContentOut>(`/api/projects/${projectId}/documents/${documentId}`),
   uploadDocument: async (projectId: number, file: File) => {
     const form = new FormData();
     form.append("file", file);
@@ -213,13 +268,22 @@ export const api = {
     projectId: number,
     payload: { entity_type: string; entity_id: number; version?: number; decision: string; comment?: string },
   ) => request<ApprovalOut>(`/api/projects/${projectId}/approvals`, json("POST", payload)),
+  approveAll: (projectId: number) =>
+    request<{ approved: number; entities: { entity_type: string; entity_id: number; version: number; name: string | null }[] }>(
+      `/api/projects/${projectId}/approvals/approve-all`, json("POST", {}),
+    ),
 
   // settings
   getLLMSettings: () => request<LLMSettings>("/api/settings/llm"),
   saveLLMSettings: (patch: { api_base?: string; api_key?: string; model?: string }) =>
     request<LLMSettings>("/api/settings/llm", json("PUT", patch)),
+  getComfyUISettings: () => request<ComfyUISettings>("/api/settings/comfyui"),
+  saveComfyUISettings: (patch: { base_url?: string }) =>
+    request<ComfyUISettings>("/api/settings/comfyui", json("PUT", patch)),
 
   // generate (프롬프트 생성 + ComfyUI 비동기 생성)
+  batchGenerate: (projectId: number, shotIds: number[]) =>
+    request<BatchGenerateOut>(`/api/projects/${projectId}/generate/batch`, json("POST", { shot_ids: shotIds })),
   makeShotPrompts: (projectId: number, shotId: number) =>
     request<{ image_prompt: string; video_prompt: string }>(
       `/api/projects/${projectId}/generate/prompts/${shotId}`,
@@ -240,6 +304,13 @@ export const api = {
     request<AssetOut[]>(
       `/api/projects/${projectId}/generate/assets${shotId != null ? `?shot_id=${shotId}` : ""}`,
     ),
+  characterImage: (projectId: number, characterId: number, seed?: number) =>
+    request<{ job_id: number; character_code: string }>(
+      `/api/projects/${projectId}/generate/characters/${characterId}/image`,
+      json("POST", { width: 1024, height: 1024, seed: seed ?? null }),
+    ),
+  characterAssets: (projectId: number, characterCode: string) =>
+    request<AssetOut[]>(`/api/projects/${projectId}/generate/characters/${characterCode}/assets`),
 
   // continuity (Phase 2 — 연속성 검수)
   checkContinuity: (projectId: number, shotId: number) =>
