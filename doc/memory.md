@@ -82,6 +82,14 @@
 - SQLAlchemy의 `JSON` 컬럼은 **in-place 변경을 추적하지 못한다**. `dict[key] = value` 또는 `list.append()`로 수정한 뒤 `db.commit()`해도 DB에 반영되지 않는다.
 - **수정 방법**: `sqlalchemy.orm.attributes.flag_modified(obj, "col")`을 호출하거나, 새 리스트를 대입한 후 `flag_modified`를 함께 사용한다.
 - **예**: `p.style_presets` (JSON) 수정 시 → `presets = list(p.style_presets); ...; p.style_presets = presets; flag_modified(p, "style_presets"); db.commit()`
+### G-009 자산(Asset) URL 통일 — 2026-12-02
+- **자산 서빙은 `GET /api/assets/{asset_id}` 단일 엔드포인트**로만 제공한다. `GET /api/storage/{file_path}`는 존재하지 않는다.
+- 프론트엔드에서 자산 이미지를 표시할 때 **항상 `assetUrl(assetId)`** (`lib/api.ts`의 export 함수)를 사용한다.
+- **실수 예**: `BibleTab.tsx`에서 `a.file_path`를 직접 조합해 `/api/storage/${a.file_path}`를 호출 → 404 → 이미지 미표시.
+- **수정**: `BibleTab.tsx`의 로컬 `assetUrl`을 `a.id` 기반으로 변경 → `/api/assets/${a.id}`.
+- **원칙**: 파일 경로를 직접 URL에 조합하지 말고, 자산 ID를 기준으로 백엔드 엔드포인트를 호출한다.
+
+
 
 
 ## 문제 기록
