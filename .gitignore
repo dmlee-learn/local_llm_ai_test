@@ -36,6 +36,10 @@ _pip.log
 _check.log
 _wheel_dl/
 
+# === Dev server logs & PID ===
+logs/*
+!logs/.gitkeep
+
 # === Environment / secrets ===
 .env
 .env.*

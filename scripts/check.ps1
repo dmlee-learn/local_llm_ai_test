@@ -38,27 +38,27 @@ if ($LASTEXITCODE -ne 0) { $Failed = $true }
 # ------------------------------------------------------------------
 # 2. Python 테스트 (pytest) — 필수 단계
 # ------------------------------------------------------------------
-Write-Step "2/3 [Test] pytest backend/tests/"
+Write-Step "2/3 [Test] pytest backend/tests/ test/api/"
 if (-not (Test-Path $VenvPytest)) {
     Write-Host ".venv\Scripts\pytest.exe를 찾을 수 없습니다." -ForegroundColor Red
     exit 1
 }
-& $VenvPytest backend/tests -v
+& $VenvPytest backend/tests test/api -v
 if ($LASTEXITCODE -ne 0) { $Failed = $true }
 
 # ------------------------------------------------------------------
-# 3. 프론트엔드 린트 (next lint — node_modules가 있으면 실행, 없으면 스킵)
+# 3. 프론트엔드 린트 (eslint — node_modules가 있으면 실행, 없으면 스킵)
 # ------------------------------------------------------------------
-Write-Step "3/3 [Frontend Lint] next lint"
+Write-Step "3/3 [Frontend Lint] eslint app components lib"
 $NodeModules = Join-Path $Root "frontend\node_modules"
 if (Test-Path $NodeModules) {
     Push-Location (Join-Path $Root "frontend")
-    & npx --no-install next lint
+    & node "node_modules\eslint\bin\eslint.js" app components lib
     if ($LASTEXITCODE -ne 0) { $Failed = $true }
     Pop-Location
 } else {
     Write-Host "frontend\node_modules가 없어 스킵합니다. (cd frontend; npm install)" -ForegroundColor Yellow
-    $Skipped += "next lint"
+    $Skipped += "eslint"
 }
 
 # ------------------------------------------------------------------
