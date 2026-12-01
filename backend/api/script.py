@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from ..agents.script_agent import break_down_script, map_character_codes
 from ..database import get_db
-from ..models.db_models import Character, Episode, Project, Scene, Shot
+from ..models.db_models import Asset, Character, Episode, Project, Scene, Shot
 from ..schemas.api_schemas import ScriptOut, ScriptRequest
 from ..services.llm_service import LLMService
 
@@ -19,7 +19,7 @@ def _llm() -> LLMService:
 
 @router.post("/breakdown")
 def breakdown(project_id: int, payload: ScriptRequest,
-              db: Session = Depends(get_db)) -> dict:
+              db: Session = Depends(get_db)) -> list:
     """줄거리를 에피소드/장면/컷 구조로 분해 (DB 저장 전 확인용)."""
     if not db.get(Project, project_id):
         raise HTTPException(404, "프로젝트를 찾을 수 없습니다.")
@@ -55,8 +55,12 @@ def save(project_id: int, payload: ScriptRequest,
             db.add(s)
             db.flush()
             for k, sh in enumerate(sc.get("shots", []), start=1):
+                cam = sh.get("camera")
+                if isinstance(cam, str):
+                    cam = cam.strip()
+                    cam = {"shot_size": cam} if cam else None
                 db.add(Shot(scene_id=s.id, number=k,
-                            camera=sh.get("camera"), action=sh.get("action"),
+                            camera=cam, action=sh.get("action"),
                             character_codes=sh.get("character_codes", [])))
         saved.append(e)
     db.commit()
@@ -71,4 +75,27 @@ def list_scripts(project_id: int, db: Session = Depends(get_db)) -> list:
         raise HTTPException(404, "프로젝트를 찾을 수 없습니다.")
     eps = (db.query(Episode).filter_by(project_id=project_id)
            .order_by(Episode.number).all())
-    return [ScriptOut.from_episode(e) for e in eps]
+    if not eps:
+        return []
+    shot_ids: list[int] = []
+    for e in eps:
+        for s in e.scenes:
+            for sh in s.shots:
+                shot_ids.append(sh.id)
+    assets = (db.query(Asset).filter(Asset.shot_id.in_(shot_ids),
+                                    Asset.project_id == project_id,
+                                    Asset.kind == "image")
+              .order_by(Asset.id.desc())
+              .all())
+    shot_asset: dict[int, int] = {}
+    for a in assets:
+        if a.shot_id is not None:
+            shot_asset[a.shot_id] = a.id
+    out: list[ScriptOut] = []
+    for e in eps:
+        script_out = ScriptOut.from_episode(e)
+        for sc in script_out.scenes:
+            for sh in sc.shots:
+                sh.asset_id = shot_asset.get(sh.id)
+        out.append(script_out)
+    return out

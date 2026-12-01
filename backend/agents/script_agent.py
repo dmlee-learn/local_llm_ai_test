@@ -36,12 +36,16 @@ SYSTEM_PROMPT = """너는 AI 드라마 시나리오 작가다.
 
 
 def break_down_script(llm: LLMService, synopsis: str,
-                      character_names: list[str]) -> dict:
+                      character_names: list[str]) -> list:
     """줄거리를 episodes[] 구조로 분해. 캐릭터 이름 목록을 함께 전달해 일관성 유지."""
     user = (f"등장 캐릭터: {', '.join(character_names)}\n\n"
             f"에피소드 줄거리:\n{synopsis}")
     data = llm.chat_json(SYSTEM_PROMPT, user, temperature=0.4)
-    return data.get("episodes", [])
+    if isinstance(data, dict):
+        return data.get("episodes", [])
+    if isinstance(data, list):
+        return data
+    return []
 
 
 def map_character_codes(episodes: list[dict], name_to_code: dict[str, str]) -> None:
